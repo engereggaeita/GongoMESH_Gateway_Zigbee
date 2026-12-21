@@ -1,0 +1,35 @@
+{
+    "name": "zigbee-api",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Restful API for Management ZigBee Network",
+    "main": "server.js",
+    "scripts": {
+        "start": "node server.js"
+    },
+    "dependencies": {
+        "body-parser": "1.17.2",
+        "buffer-builder": "^0.2.0",
+        "buffer-reader": "https://github.com/prodatakey/node-buffer-reader/archive/v0.0.3.tar.gz",
+        "consign": "0.1.6",
+        "express": "4.15.3",
+        "figlet": "1.2.0",
+        "leveldown": "^1.7.2",
+        "levelup": "^1.3.9",
+        "nodemailer": "4.0.1",
+        "safe-buffer": "~5.0.1",
+        "serialport": "4.0.7",
+        "socket.io": "2.0.3",
+        "xbee-api": "0.5.3"
+    },
+    "keywords": [
+        "XBee",
+        "ZigBee",
+        "EngeBOT",
+        "NodeJS",
+        "API",
+        "Iot"
+    ],
+    "author": "Wenderson Machado Ferreira <wender440@gmail.com>",
+    "license": "SEE LICENSE IN licence.txt"
+}
