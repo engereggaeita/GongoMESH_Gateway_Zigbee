@@ -1,0 +1,6 @@
+python-gateway/config/gateway_config.json
+python-gateway/config/devices.json
+node_modules/
+__pycache__/
+data/
+log/

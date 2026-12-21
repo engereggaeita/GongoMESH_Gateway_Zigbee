@@ -1,0 +1,150 @@
+"""Orquestração: frames -> telemetria -> fila SiriNEO; estado para o painel."""
+import collections
+import logging
+import threading
+import time
+from typing import Optional
+
+from . import config as C
+from . import sensors
+from . import xbee_api as xb
+from .link import XBeeLink
+from .sirineo import Outbox
+
+log = logging.getLogger("gongomesh.service")
+
+
+class Gateway:
+    def __init__(self, link_factory=None, outbox_factory=None):
+        self.cfg = C.load_config()
+        self.started = time.time()
+        self.events = collections.deque(maxlen=200)       # log de eventos para o painel
+        self.last_reading = {}                            # ieee -> última leitura/telemetria
+        self.discovered = {}                              # ieee -> info de nós não cadastrados
+        self._last_sent_ts = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._hb_thread: Optional[threading.Thread] = None
+        self.link: XBeeLink = (link_factory or self._default_link)()
+        self.outbox: Outbox = (outbox_factory or self._default_outbox)()
+
+    # ---------- fábricas ----------
+    def _default_link(self) -> XBeeLink:
+        c = self.cfg
+        return XBeeLink(c["serial_port"], c["baudrate"], c["api_escaped"], on_frame=self.on_frame)
+
+    def _default_outbox(self) -> Outbox:
+        import os
+        os.makedirs(C.DATA_DIR, exist_ok=True)
+        return Outbox(os.path.join(C.DATA_DIR, "outbox.db"),
+                      url_getter=lambda: self.cfg["sirineo_url"],
+                      timeout_getter=lambda: self.cfg["http_timeout"],
+                      max_items_getter=lambda: self.cfg["queue_max"])
+
+    # ---------- ciclo de vida ----------
+    def start(self) -> None:
+        self.link.start()
+        self.outbox.start()
+        self._hb_thread = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
+        self._hb_thread.start()
+        self.event("Gateway iniciado.")
+
+    def stop(self) -> None:
+        self._stop.set()
+        self.link.stop()
+        self.outbox.stop()
+
+    def reload_config(self) -> None:
+        self.cfg = C.load_config()
+
+    def event(self, msg: str, level: str = "info") -> None:
+        self.events.appendleft({"ts": time.strftime("%H:%M:%S"), "level": level, "msg": msg})
+        getattr(log, "warning" if level == "warn" else level, log.info)(msg)
+
+    # ---------- tratamento de frames ----------
+    def on_frame(self, fr: xb.Frame) -> None:
+        if fr.type == xb.IO_SAMPLE:
+            s = xb.parse_io_sample(fr)
+            if s:
+                self._handle_values(s.ieee, sensors_raw=s.analog, digital=s.digital, nwk=s.nwk)
+        elif fr.type == xb.RECEIVE_PACKET:
+            p = xb.parse_receive_packet(fr)
+            if p:
+                self._handle_values(p.ieee, text=p.data.decode(errors="ignore").strip(), nwk=p.nwk)
+        elif fr.type == xb.NODE_IDENT:
+            n = xb.parse_node_ident(fr)
+            if n:
+                self._seen(n.ieee, n.name, n.nwk)
+        elif fr.type == xb.MODEM_STATUS and fr.data:
+            self.event(f"Modem status: 0x{fr.data[0]:02X}")
+
+    def _seen(self, ieee: str, name: str = "", nwk: int = 0) -> None:
+        if C.find_device(C.load_devices(), ieee) is None:
+            with self._lock:
+                self.discovered[ieee] = {"ieee": ieee, "nome": name, "nwk": f"{nwk:04X}", "visto": time.strftime("%H:%M:%S")}
+
+    def _handle_values(self, ieee, sensors_raw=None, digital=None, text=None, nwk=0) -> None:
+        dev = C.find_device(C.load_devices(), ieee)
+        if dev is None:
+            self._seen(ieee, nwk=nwk)
+            self.event(f"Dados de nó não cadastrado {ieee} (veja 'Descobertos').", "warn")
+            return
+        if not dev["ativo"]:
+            return
+        fields = {}
+        if sensors_raw is not None:
+            fields.update(sensors.decode_io(sensors_raw, dev))
+            if digital:
+                fields["digital"] = digital
+                if dev["tipo"] == "button" and "DIO1" in digital:
+                    fields["button"] = int(digital["DIO1"])
+            fields["raw"] = sensors_raw
+        if text:
+            fields["texto"] = text
+        now = time.time()
+        with self._lock:
+            self.last_reading[ieee] = {"nome": dev["nome"], "ts": time.strftime("%H:%M:%S"), **fields}
+            last = self._last_sent_ts.get(ieee, 0)
+            if now - last < float(dev.get("min_interval_s", 0)):
+                return
+            self._last_sent_ts[ieee] = now
+        self.outbox.enqueue(self.build_payload(dev, fields))
+        self.event(f"{dev['nome']}: " + ", ".join(f"{k}={v}" for k, v in fields.items() if k in ("temperature", "humidity", "battery_pct", "button", "texto")))
+
+    def build_payload(self, dev: dict, fields: dict) -> dict:
+        p = {
+            "token": dev["token"],
+            "gateway": self.cfg["gateway_id"],
+            "zigbee_ieee": dev["ieee"],
+            "nome": dev["nome"],
+            "pan_id": self.cfg["pan_id"],
+        }
+        p.update({k: v for k, v in fields.items() if k not in ("raw", "digital")})
+        return p
+
+    # ---------- heartbeat do gateway ----------
+    def _heartbeat_loop(self) -> None:
+        while not self._stop.wait(max(10, int(self.cfg.get("heartbeat_s", 60)))):
+            self.send_heartbeat()
+
+    def send_heartbeat(self) -> None:
+        if not self.cfg.get("token"):
+            return
+        self.outbox.enqueue({
+            "token": self.cfg["token"], "gateway": self.cfg["gateway_id"],
+            "nome": self.cfg["nome_no"], "pan_id": self.cfg["pan_id"],
+            "origem": "heartbeat", "uptime_s": int(time.time() - self.started),
+            "fila_pendente": self.outbox.pending(),
+        })
+
+    # ---------- estado para o painel ----------
+    def status(self) -> dict:
+        return {
+            "uptime_s": int(time.time() - self.started),
+            "serial": {"porta": self.cfg["serial_port"], "conectada": self.link.connected,
+                       "erro": self.link.last_error, "frames_rx": self.link.frames_rx,
+                       "ultimo_frame_ha_s": int(time.time() - self.link.last_frame_ts) if self.link.last_frame_ts else None},
+            "sirineo": {"pendentes": self.outbox.pending(), "enviados_ok": self.outbox.sent_ok,
+                        "falhas": self.outbox.sent_fail, "descartados": self.outbox.dropped,
+                        "ultimo_http": self.outbox.last_code, "erro": self.outbox.last_error},
+        }

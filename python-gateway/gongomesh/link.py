@@ -1,0 +1,158 @@
+"""Enlace serial com o coordenador XBee (modo API) — thread de leitura + comandos AT síncronos."""
+import logging
+import threading
+import time
+from typing import Callable, Dict, List, Optional
+
+from . import xbee_api as xb
+
+log = logging.getLogger("gongomesh.link")
+
+
+class XBeeLink:
+    def __init__(self, port: str, baud: int, escaped: bool = False,
+                 on_frame: Optional[Callable[[xb.Frame], None]] = None, serial_factory=None):
+        self.port, self.baud, self.escaped = port, baud, escaped
+        self.on_frame = on_frame
+        self._factory = serial_factory
+        self._ser = None
+        self._reader = xb.FrameReader(escaped)
+        self._thread: Optional[threading.Thread] = None
+        self._stop = threading.Event()
+        self._write_lock = threading.Lock()
+        self._fid = 0
+        self._pending: Dict[int, dict] = {}
+        self._pending_lock = threading.Lock()
+        self.connected = False
+        self.last_error = ""
+        self.last_frame_ts = 0.0
+        self.frames_rx = 0
+
+    # ---------- ciclo de vida ----------
+    def start(self) -> None:
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="xbee-link", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=3)
+        self._close()
+
+    def _open(self) -> None:
+        if self._factory:
+            self._ser = self._factory()
+        else:
+            import serial  # import tardio: testes não exigem pyserial
+            self._ser = serial.Serial(self.port, self.baud, timeout=0.2)
+        self.connected = True
+        self.last_error = ""
+        self._reader = xb.FrameReader(self.escaped)
+        log.info("Serial aberta: %s @ %s bps (API%s)", self.port, self.baud, "2" if self.escaped else "1")
+
+    def _close(self) -> None:
+        self.connected = False
+        if self._ser:
+            try:
+                self._ser.close()
+            except Exception:
+                pass
+        self._ser = None
+
+    def _run(self) -> None:
+        backoff = 1.0
+        while not self._stop.is_set():
+            try:
+                if not self._ser:
+                    self._open()
+                    backoff = 1.0
+                chunk = self._ser.read(256)
+                if chunk:
+                    for fr in self._reader.feed(chunk):
+                        self._dispatch(fr)
+            except Exception as e:  # porta sumiu, erro de leitura etc.
+                self.last_error = str(e)
+                log.warning("Erro serial: %s (nova tentativa em %.0fs)", e, backoff)
+                self._close()
+                self._stop.wait(backoff)
+                backoff = min(backoff * 2, 30.0)
+
+    def _dispatch(self, fr: xb.Frame) -> None:
+        self.frames_rx += 1
+        self.last_frame_ts = time.time()
+        resp = xb.parse_at_response(fr)
+        if resp:
+            with self._pending_lock:
+                slot = self._pending.get(resp.frame_id)
+                if slot is not None:
+                    slot["responses"].append(resp)
+                    slot["event"].set()
+        if self.on_frame:
+            try:
+                self.on_frame(fr)
+            except Exception:
+                log.exception("Falha no tratamento do frame %s", fr.hex())
+
+    # ---------- comandos AT ----------
+    def _next_id(self) -> int:
+        self._fid = self._fid % 255 + 1
+        return self._fid
+
+    def at(self, cmd: str, param: bytes = b"", timeout: float = 2.0, collect: float = 0.0) -> List[xb.AtResponse]:
+        """Envia um comando AT e aguarda resposta(s). `collect` > 0 aguarda mais tempo (ex.: ND)."""
+        if not self._ser:
+            raise ConnectionError("Serial não conectada.")
+        fid = self._next_id()
+        slot = {"event": threading.Event(), "responses": []}
+        with self._pending_lock:
+            self._pending[fid] = slot
+        try:
+            with self._write_lock:
+                self._ser.write(xb.at_command(cmd, param, fid, self.escaped))
+            slot["event"].wait(timeout)
+            if collect:
+                time.sleep(collect)
+            return list(slot["responses"])
+        finally:
+            with self._pending_lock:
+                self._pending.pop(fid, None)
+
+    def at_value(self, cmd: str, param: bytes = b"") -> Optional[bytes]:
+        r = self.at(cmd, param)
+        return r[0].value if r and r[0].ok else None
+
+    # ---------- utilidades de alto nível ----------
+    def info(self) -> dict:
+        def hexv(c):
+            v = self.at_value(c)
+            return v.hex().upper() if v is not None else None
+
+        def text(c):
+            v = self.at_value(c)
+            return v.decode(errors="replace") if v is not None else None
+
+        sh, sl = hexv("SH"), hexv("SL")
+        return {
+            "ieee": (sh or "") + (sl or "") or None,
+            "nome": text("NI"),
+            "pan_id": hexv("ID"),
+            "canal": hexv("CH"),
+            "associacao": hexv("AI"),
+            "firmware": hexv("VR"),
+            "api_mode": hexv("AP"),
+            "coordenador": hexv("CE"),
+            "join_time": hexv("NJ"),
+            "scan_channels": hexv("SC"),
+            "my": hexv("MY"),
+        }
+
+    def discover_nodes(self, wait: float = 8.0) -> List[dict]:
+        """ND via API: coleta todas as respostas durante `wait` segundos."""
+        resp = self.at("ND", timeout=0.1, collect=wait)
+        nodes = []
+        for r in resp:
+            n = xb.parse_nd_response(r)
+            if n:
+                nodes.append({"ieee": n.ieee, "nwk": f"{n.nwk:04X}", "nome": n.name})
+        return nodes

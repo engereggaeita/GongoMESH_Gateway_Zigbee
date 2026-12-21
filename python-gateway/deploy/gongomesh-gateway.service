@@ -1,0 +1,17 @@
+[Unit]
+Description=GongoMESH Zigbee Gateway (SiriNEO Things)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gongomesh
+Group=dialout
+WorkingDirectory=/home/gongomesh/GongoMESH_Zigbee_Gateway
+ExecStart=/usr/bin/python3 /home/gongomesh/GongoMESH_Zigbee_Gateway/gongomesh_gateway.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

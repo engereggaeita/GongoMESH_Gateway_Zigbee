@@ -1,0 +1,13 @@
+{
+  "gateway_id": "GongoMESH-GW-001",
+  "token": "COLE_AQUI_O_TOKEN_sneo_gw_...",
+  "sirineo_url": "https://app-homo.sirineothings.io/api/telemetria",
+  "serial_port": "/dev/serial0",
+  "baudrate": 9600,
+  "api_escaped": false,
+  "pan_id": "1979",
+  "channel": "16",
+  "nome_no": "CoordGongoMESH1",
+  "web_user": "",
+  "web_password": ""
+}
