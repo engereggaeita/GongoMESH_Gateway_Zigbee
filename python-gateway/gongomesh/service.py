@@ -1,6 +1,7 @@
 """Orquestração: frames -> telemetria -> fila SiriNEO; estado para o painel."""
 import collections
 import logging
+import os
 import threading
 import time
 from typing import Optional
@@ -15,6 +16,7 @@ from .sirineo import Outbox
 from .usb import XBeesUsb
 
 log = logging.getLogger("gongomesh.service")
+PLACA = "/dev/serial0"             # XBee encaixado na placa GongoMESH, nos pinos do Raspberry
 
 
 class Gateway:
@@ -43,7 +45,6 @@ class Gateway:
                         on_frame=self.on_frame, on_tx=self.bridge.on_tx)
 
     def _default_outbox(self) -> Outbox:
-        import os
         os.makedirs(C.DATA_DIR, exist_ok=True)
         return Outbox(os.path.join(C.DATA_DIR, "outbox.db"),
                       url_getter=lambda: self.cfg["sirineo_url"],
@@ -62,7 +63,12 @@ class Gateway:
     def primeiro_contato(self) -> None:
         for _ in range(20):                    # a porta abre em outra thread; a resposta aparece em frames_rx
             if self.link.connected:
-                self.identificar()
+                if self.identificar():
+                    if self.cfg.get("serial_ok") != [self.link.port, self.link.baud]:
+                        self._guarda_porta(self.link.port, self.link.baud)
+                elif self.usb.eh_adaptador(self.cfg["serial_port"]):
+                    with self._serial_lock:
+                        self._volta_para_placa(so_se_responder=True)
                 return
             if self._stop.wait(0.25):
                 return
@@ -93,14 +99,59 @@ class Gateway:
                 erro = self.link.last_error or "a porta não respondeu a tempo"
                 self.link.reabrir(*antes)
                 raise ValueError(f"Não consegui abrir {porta} ({erro}). A conexão anterior foi mantida.")
-            cfg = C.load_config()
-            cfg["serial_port"], cfg["baudrate"] = porta, int(baud)
-            C.save_config(cfg)
-            self.reload_config()
             respondeu = self.identificar()
+            if not respondeu and self.usb.eh_adaptador(porta) and self._placa(porta):
+                # um adaptador mudo não pode ficar no lugar do coordenador
+                if os.path.realpath(antes[0]) == os.path.realpath(porta):
+                    self._volta_para_placa()
+                else:
+                    self.link.reabrir(*antes)
+                    self.identificar()
+                self.event(f"O XBee de {porta} não respondeu. O coordenador continua em {self.cfg['serial_port']}.", "warn")
+                return {"ok": True, "respondeu": False, "manteve": self.cfg["serial_port"]}
+            self._guarda_porta(porta, int(baud))
         self.event(f"Serial aberta em {porta}, {baud} bps" + ("." if respondeu else ", mas o XBee não respondeu."),
                    "info" if respondeu else "warn")
         return {"ok": True, "respondeu": respondeu}
+
+    def _guarda_porta(self, porta: str, baud: int) -> None:
+        cfg = C.load_config()
+        cfg["serial_port"], cfg["baudrate"] = porta, baud
+        if self.xbee:
+            cfg["serial_ok"] = [porta, baud]              # última conexão em que o coordenador respondeu
+        C.save_config(cfg)
+        self.reload_config()
+
+    def _placa(self, fora: str) -> Optional[tuple]:
+        """Porta do coordenador quando `fora` não é dele: a última que respondeu, ou os pinos do Raspberry."""
+        real, ok = os.path.realpath(fora), self.cfg.get("serial_ok")
+        if ok and os.path.realpath(ok[0]) != real and (self.demo or os.path.exists(ok[0])):
+            return ok[0], int(ok[1])
+        if os.path.exists(PLACA) and os.path.realpath(PLACA) != real:
+            return PLACA, 9600
+        return None
+
+    def _volta_para_placa(self, so_se_responder: bool = False) -> bool:
+        """Tira o coordenador de um adaptador USB mudo. Só pergunta ao módulo da placa em que velocidade ele está."""
+        placa = self._placa(self.cfg["serial_port"])
+        if not placa:
+            return False
+        porta, baud = placa
+        achado = self.usb.velocidade_api(porta, baud)
+        if achado is None and so_se_responder:
+            return False
+        baud = achado or baud
+        self.link.reabrir(porta, baud)
+        self.identificar()
+        self._guarda_porta(porta, baud)
+        self.event(f"Coordenador de volta em {porta}, {baud} bps.")
+        return True
+
+    def liberar_usb(self, porta: str) -> None:
+        """A tela quer configurar o XBee deste adaptador, e ele está salvo como coordenador sem nunca ter respondido."""
+        with self._serial_lock:
+            if os.path.realpath(self.cfg["serial_port"]) == os.path.realpath(porta) and not self._volta_para_placa():
+                raise ValueError("Este gateway não tem outra porta para o coordenador.")
 
     def reload_config(self) -> None:
         self.cfg = C.load_config()

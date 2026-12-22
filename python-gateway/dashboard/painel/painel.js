@@ -80,7 +80,7 @@
   const foraDoModo = (c) => `<div class="fora"><span>Agora: ${MODOS[cfg().pinos[c].modo].toLowerCase()}.</span><button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button></div>`;
 
   // telas de comandos AT e console, em xbee.js
-  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual });
+  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
 
   // ---------- telas ----------
   const TELAS = {
@@ -595,11 +595,25 @@
   const campo = (n) => $('conexao').elements[n];
   const escolhaIgual = () => campo('porta').value === S.serial.serial.porta && campo('baud').value === String(S.serial.serial.baudrate);
   const naUsb = (porta) => (S.serial.usb || {})[porta];
+  // adaptador USB com o coordenador na placa: a janela procura o XBee dele, sem mexer na conexão do gateway
+  function ehAdaptador() {
+    if (!S.serial) return false;
+    const p = campo('porta').value, s = S.serial.serial;
+    return !!naUsb(p) && (S.serial.portas || []).some((x) => !naUsb(x)) && !(p === s.porta && s.conectada && responde());
+  }
+  function estadoUsb() {
+    const p = XB.usb.item(campo('porta').value) || {}, q = p.xbee, s = S.serial.serial, coord = !naUsb(s.porta);
+    const linha = coord ? `<p class="sub">O coordenador continua em ${esc(s.porta)}${s.conectada && responde() ? ', conectado' : ', mas não respondeu ainda'}.</p>` : '';
+    if (q) return `${XB.usb.ficha(q)}<button type="button" class="btn principal" data-usb-configurar="${esc(q.no)}">${ic('f1de')}Configurar este XBee</button>${XB.usb.botaoLer(q)}${linha}`;
+    if (p.fase === 'testando') return `<p>${ic('f2f1', 'gira')} ${esc(p.texto)}</p><p class="sub">Pode levar até 1 minuto.</p>`;
+    if (p.texto) return `<p class="texto-erro">${esc(p.texto)}</p>${linha}`;
+    return `<p>Este é um adaptador USB. O gateway descobre sozinho o baud rate e o modo do XBee encaixado nele, sem mudar nada no módulo.</p>${linha}`;
+  }
   function estadoSerial() {
     if (!S.serial) return '';
+    if (ehAdaptador()) return estadoUsb();
     const x = S.serial.serial, q = S.serial.xbee;
     if (!x.conectada) return `<p class="texto-erro">A porta ${esc(x.porta)} não abriu${x.erro ? ': ' + esc(x.erro) : '.'}</p>`;
-    if (!responde() && naUsb(x.porta)) return `<p class="texto-erro">A porta abriu, mas o XBee não respondeu.</p><p>Esta janela é só para o coordenador, que fica em /dev/serial0. O XBee de um adaptador USB é configurado na tela Configurar XBee, que descobre sozinha o baud rate e o modo dele.</p>`;
     if (!responde()) return `<p class="texto-erro">A porta abriu, mas o XBee não respondeu. Tente outro baud rate. Se o módulo for novo, ele pode estar fora do modo API.</p>${acao('enable_api', 'f120', 'Colocar em modo API')}`;
     if (!q) return '';
     const coord = parseInt(q.coordenador, 16) === 1 || q.my === '0000';
@@ -613,16 +627,19 @@
       if (document.activeElement === el && el.value) return;
       const antes = el.value, mexeu = antes && antes !== el.dataset.uso, h = itens.map((x) => `<option value="${esc(x)}">${esc(rotulo ? rotulo(x) : x)}</option>`).join('');
       if (el.desenho !== h) { el.desenho = h; el.innerHTML = h; }
-      el.value = mexeu && itens.map(String).includes(antes) ? antes : uso; el.dataset.uso = uso;
+      el.value = (mexeu || antes === S.usbEscolhida) && itens.map(String).includes(antes) ? antes : uso; el.dataset.uso = uso;
     };
     lista(campo('porta'), S.serial.portas || [s.porta], s.porta, (x) => (x === '/dev/serial0' ? x + ' (placa GongoMESH)' : naUsb(x) ? `${x} (USB: ${naUsb(x)})` : x)); lista(campo('baud'), bauds(s.baudrate), s.baudrate);
     janela();
   }
   function janela() {
     const s = S.serial.serial, igual = escolhaIgual(), ok = s.conectada && responde(), b = $('conexao').querySelector('button'), c = $('splash-continuar');
-    b.disabled = !!S.conectando; b.classList.toggle('principal', !ok || !igual);
+    const usb = ehAdaptador(), item = usb && XB.usb.item(campo('porta').value) || {}, procura = item.fase === 'testando';
+    campo('baud').closest('label').hidden = usb; $('conexao').classList.toggle('so-porta', usb);
+    b.disabled = !!S.conectando || procura; b.classList.toggle('principal', !ok || !igual);
     b.innerHTML = S.conectando ? ic('f2f1', 'gira') + 'Conectando…' : ic('f1e6') + (ok && igual ? 'Reconectar' : 'Conectar');
-    c.classList.toggle('principal', ok && igual); c.textContent = ok ? 'Continuar' : 'Continuar sem conectar';
+    if (usb) { b.classList.toggle('principal', !item.xbee); b.innerHTML = procura ? ic('f2f1', 'gira') + 'Procurando…' : ic('f002') + (item.texto ? 'Procurar de novo' : 'Procurar o XBee da USB'); }
+    c.classList.toggle('principal', ok && igual && !usb); c.textContent = ok ? 'Continuar' : 'Continuar sem conectar';
     const h = S.conectando ? '' : estadoSerial();
     if ($('splash-estado').desenho !== h) { $('splash-estado').desenho = h; $('splash-estado').innerHTML = h; }
   }
@@ -630,15 +647,21 @@
   function abrirJanela() {
     if ($('splash').open) return;
     $('splash').append($('avisos'));            // a janela fica acima de tudo: os avisos vão junto
-    $('splash').showModal(); $('splash-continuar').focus();
+    $('splash').showModal(); XB.usb.ver(); $('splash-continuar').focus();
   }
   $('btn-serial').onclick = () => { document.body.classList.remove('menu-aberto'); abrirJanela(); };
   $('splash-continuar').onclick = () => $('splash').close();
   $('splash').onclose = () => { document.body.append($('avisos')); try { sessionStorage.setItem('gm-splash', '1'); } catch (e) { /* abre de novo na próxima */ } };
-  $('splash-estado').onclick = (e) => { const b = e.target.closest('[data-admin]'); if (b) acaoAdmin(b.dataset.admin); };
-  $('conexao').onchange = janela;
+  $('splash-estado').onclick = (e) => { const b = e.target.closest('[data-admin]'); if (b) acaoAdmin(b.dataset.admin);
+    const l = e.target.closest('[data-usb-ler]'); if (l) XB.usb.ler(l.dataset.usbLer);
+    const u = e.target.closest('[data-usb-configurar]'); if (u) { $('splash').close(); XB.abrirNo(u.dataset.usbConfigurar); ir('xbee'); } };
+  $('conexao').onchange = () => { const p = campo('porta').value; S.usbEscolhida = naUsb(p) ? p : ''; janela(); if (S.usbEscolhida) XB.usb.ver(); };
   $('conexao').onsubmit = async (e) => {
     e.preventDefault(); if (!S.serial || S.conectando) return;
+    if (ehAdaptador()) {
+      S.usbEscolhida = campo('porta').value; await XB.usb.procurar(S.usbEscolhida);
+      return;
+    }
     S.conectando = true; janela();
     const porta = campo('porta').value, r = await admin('conectar', { porta, baudrate: +campo('baud').value });
     S.conectando = false;

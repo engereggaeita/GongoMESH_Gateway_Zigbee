@@ -1,10 +1,12 @@
 """XBee em adaptador USB: busca de velocidade e modo, e configuração sem tocar no coordenador."""
 import json
+import tempfile
 import time
 import urllib.request
 
 from test_beesp import Base
-from gongomesh import usb
+from gongomesh import config as C
+from gongomesh import service, usb
 from gongomesh.beesp import ErroNo
 from gongomesh.simulador import S2, NoSimulado, XBeeUsbSimulado
 
@@ -66,6 +68,21 @@ class UsbTests(Base):
         self.assertEqual(self.gw.usb.lista()[0]["xbee"]["nome"], "SALA")
         self.assertIs(self.at.ler(NO, ["PM"])["valores"]["PM"]["existe"], False)      # XBee 3 não tem PM
 
+    def test_ficha_com_as_respostas_de_um_modulo_real(self):
+        """Lido em 22/12/2026 de um XBee 3 em um adaptador FT232R: sem nome, transparente, 9600, já na rede."""
+        m = self.poe(9600, 0, ieee="0013A2004197F74A")
+        m.no.r.update({"NI": b"", "HV": b"\x41\x4A", "VR": b"\x10\x0B", "ID": bytes.fromhex("1979").rjust(8, b"\0"), "OP": bytes.fromhex("1979").rjust(8, b"\0"),
+                       "CH": b"\x16", "AI": b"\0", "MY": b"\xEF\x85", "CE": b"\0", "JV": b"\0", "SM": b"\0"})
+        q = self.procura()["xbee"]
+        self.assertEqual((q["situacao"], q["ieee"], q["nome"], q["modelo"], q["firmware"]),
+                         ("Na rede 1979, como roteador", "0013A2004197F74A", "", "XBee 3", "100B"))
+        f = {c: v for c, _, v, _ in q["ficha"]}
+        self.assertEqual((f["NI"], f["CH"], f["MY"], f["AP"], f["BD"]), ("Sem nome", "22", "EF85", "Transparente (sem API)", "9600"))
+        self.assertEqual(self.at.ler(NO[:4] + "0013a2004197f74a", ["NI"])["valores"]["NI"]["v"], "")
+        m.no.r.update({"AI": b"\x22"})
+        self.gw.usb.ler_ficha("usb:0013a2004197f74a")
+        self.assertEqual(self.gw.usb.lista()[0]["xbee"]["situacao"], "Fora da rede: nenhuma rede com este PAN ID nestes canais")
+
     def test_troca_de_modo_e_de_velocidade_o_gateway_acompanha(self):
         m = self.poe(9600, 0)
         self.procura()
@@ -90,11 +107,66 @@ class UsbTests(Base):
     def test_porta_do_coordenador_e_porta_estranha_sao_recusadas(self):
         self.poe(9600, 0)
         self.gw.cfg["serial_port"] = P0
+        self.gw.xbee = {"nome": "COORD"}
         with self.assertRaisesRegex(ErroNo, "coordenador"):
             self.gw.usb.testar(P0)
         with self.assertRaises(ErroNo):
             self.gw.usb.testar("/etc/passwd")
         self.assertTrue(self.gw.usb.lista()[0]["coordenador"])
+
+    def _placa_e_usb_muda(self):
+        """Coordenador simulado em uma porta que existe; o adaptador, em modo transparente, não responde como coordenador."""
+        self.placa = tempfile.NamedTemporaryFile()
+        self.addCleanup(self.placa.close)
+        placa = self.placa.name
+        m = self.poe(9600, 0)
+        self.gw.usb.abrir = lambda porta, baud: self.mod[porta].abrir(baud) if porta in self.mod else self.serial
+        link, normal = self.gw.link, self.gw.link.start
+
+        def start():
+            p, b = link.port, link.baud
+            link._factory = lambda: self.gw.usb.abrir(p, b)
+            normal()
+        link.start = start
+        self.assertTrue(self.gw.conectar(placa, 9600)["respondeu"])
+        return m, placa
+
+    def test_tentativa_muda_na_usb_nao_tira_o_coordenador(self):
+        _, placa = self._placa_e_usb_muda()
+        r = self.gw.conectar(P0, 115200)
+        self.assertEqual((r["respondeu"], r["manteve"]), (False, placa))
+        self.assertEqual((C.load_config()["serial_port"], self.gw.link.port), (placa, placa))
+        self.assertEqual(self.gw.xbee["nome"], "CoordGongoMESH1")
+
+    def _salva_usb(self):
+        """Como a 2.8.0 deixava: o adaptador mudo salvo no lugar do coordenador."""
+        self.gw.link.reabrir(P0, 115200)
+        self.gw.xbee = None
+        cfg = C.load_config()
+        cfg.update(serial_port=P0, baudrate=115200)
+        C.save_config(cfg)
+        self.gw.reload_config()
+
+    def test_procurar_devolve_o_coordenador_para_a_placa(self):
+        _, placa = self._placa_e_usb_muda()
+        self._salva_usb()
+        self.assertFalse(self.gw.usb.lista()[0]["coordenador"])
+        self.assertEqual(self.procura()["xbee"]["modo"], "modo transparente")
+        self.assertEqual((C.load_config()["serial_port"], self.gw.xbee["nome"]), (placa, "CoordGongoMESH1"))
+
+    def test_ao_ligar_corrige_a_porta_salva(self):
+        _, placa = self._placa_e_usb_muda()
+        self._salva_usb()
+        cfg = C.load_config()                                   # a 2.8.0 não guardava a última que respondeu
+        del cfg["serial_ok"]
+        C.save_config(cfg)
+        self.gw.reload_config()
+        antes, service.PLACA = service.PLACA, placa
+        try:
+            self.gw.primeiro_contato()
+        finally:
+            service.PLACA = antes
+        self.assertEqual((C.load_config()["serial_port"], self.gw.xbee["nome"]), (placa, "CoordGongoMESH1"))
 
     def test_adaptador_retirado_some(self):
         self.poe(9600, 1)

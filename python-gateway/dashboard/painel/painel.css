@@ -239,7 +239,9 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .splash form{display:grid;gap:14px;grid-template-columns:3fr 2fr}
 .splash form .btn{grid-column:1/-1}.splash select{width:100%}.splash .btn{min-height:46px;font-size:14px}
 #splash-estado{font-size:13px;margin:16px 0}#splash-estado:empty{margin:0 0 12px}#splash-estado p{margin-bottom:10px}
-#splash-continuar{width:100%}
+#splash-continuar{width:100%}.splash form.so-porta{grid-template-columns:1fr}.splash form [hidden]{display:none}#splash-estado .sub{color:var(--texto2)}#splash-estado .ficha~.btn{width:100%;margin-top:12px}#splash-estado .btn~.sub{margin:12px 0 0}
+.ficha{border:1px solid var(--borda);border-radius:12px;padding:12px 14px;font-size:13px}.ficha .ficha-rede{color:var(--texto2);margin:0 0 8px}.ficha-rede strong{display:block;font-size:15px;color:var(--texto)}
+.ficha dl{margin:0}.ficha dl>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--borda)}.ficha dt{color:var(--texto2)}.ficha dt code{color:var(--mudo);font-size:11px}.ficha dd{margin:0;text-align:right;color:var(--texto);font-weight:600;overflow-wrap:break-word}.ficha dd small{display:block;font-weight:400;color:var(--mudo)}
 
 #adm{display:flex;flex-direction:column;gap:16px;max-width:920px}
 #adm h3{font-size:14px;font-weight:600;margin:0 0 8px}

@@ -196,13 +196,28 @@ window.telasXBee = function (G) {
         <p class="sub">Faixas e padrões: Digi XBee 3 Zigbee RF Module User Guide. Valores dos módulos S2: Digi, XBee Command Reference Tables, 2010.</p></details>`;
   }
   // ---------- XBee em adaptador USB ----------
+  const lendoFicha = new Set();
+  function ficha(q) {
+    const meu = S.serial && S.serial.xbee && S.serial.xbee.pan_id, igual = meu && q.na_rede && norma(meu) === q.pan;
+    return `<div class="ficha"><p class="ficha-rede"><strong>${esc(q.situacao)}</strong>${igual ? 'É a mesma rede do coordenador.' : meu && q.na_rede ? 'É outra rede: a do coordenador é a ' + esc(norma(meu)) + '.' : ''}</p>
+      <dl>${q.ficha.map(([c, n, v, h]) => `<div><dt>${esc(n)} <code>${esc(c === 'SH' ? 'SH SL' : c)}</code></dt><dd>${esc(v)}${h && h !== v && h.padStart(4, '0') !== v ? ` <small>${esc(h)} em hexadecimal</small>` : ''}</dd></div>`).join('')}</dl></div>`;
+  }
+  async function lerFicha(no) {
+    lendoFicha.add(no); mostrarUsb(); G.usbMudou();
+    try {
+      const r = await (await pedir('/api/usb/ler', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no }) })).json();
+      if (r.ok) { avisar('Leitura do XBee atualizada.'); X.usb = r.portas; } else avisar(r.erro, true);
+    } catch (e) { avisar('O gateway não respondeu. Confira se ele está ligado e na rede.', true); }
+    lendoFicha.delete(no); mostrarUsb(); G.usbMudou();
+  }
+  const botaoLer = (q) => `<button type="button" class="btn pequeno" data-usb-ler="${esc(q.no)}" ${lendoFicha.has(q.no) ? 'disabled' : ''}>${ic('f2f1', lendoFicha.has(q.no) ? 'gira' : '')}${lendoFicha.has(q.no) ? 'Lendo…' : 'Ler de novo'}</button>`;
   function painelUsb() {
     const cartao = (p) => {
       const q = p.xbee, testando = p.fase === 'testando', onde = [p.porta, p.entrada && 'entrada ' + p.entrada, p.serie && 'nº de série ' + p.serie].filter(Boolean).join(', ');
-      const corpo = p.coordenador ? '<p>Escolhido como a porta do coordenador. Para configurar um XBee por aqui, deixe a conexão do gateway em /dev/serial0, no menu.</p>'
-        : q ? `<p class="usb-ok"><strong>${esc(q.nome || 'Sem nome')}</strong> ${esc(q.modelo)}, firmware ${esc(q.firmware)}<br><span class="mono">${esc(q.ieee)}</span><br>${esc(p.texto)}</p>`
+      const corpo = p.coordenador ? '<p>Este adaptador é o coordenador do gateway.</p>'
+        : q ? `<p>${esc(p.texto)}</p>${ficha(q)}`
           : p.texto ? `<p class="${testando ? '' : 'texto-erro'}">${testando ? ic('f2f1', 'gira') : ''}${esc(p.texto)}</p>` : '<p>Clique em Procurar XBee. O gateway testa as velocidades e os modos sozinho e não muda nada no módulo.</p>';
-      const bot = p.coordenador ? '' : q ? `${q.no === X.no ? '<span class="info">Aberto abaixo</span>' : `<button class="btn principal pequeno" data-usb-abrir="${esc(q.no)}">Configurar</button>`}<button class="btn pequeno" data-usb="soltar" data-porta="${esc(p.porta)}">Soltar a porta</button>`
+      const bot = p.coordenador ? '' : q ? `${q.no === X.no ? '<span class="info">Aberto abaixo</span>' : `<button class="btn principal pequeno" data-usb-abrir="${esc(q.no)}">Configurar</button>`}${botaoLer(q)}<button class="btn pequeno" data-usb="soltar" data-porta="${esc(p.porta)}">Soltar a porta</button>`
         : `<button class="btn pequeno${testando ? '' : ' principal'}" data-usb="testar" data-porta="${esc(p.porta)}" ${testando ? 'disabled' : ''}>${ic('f002')}${testando ? 'Procurando…' : p.texto ? 'Procurar de novo' : 'Procurar XBee'}</button>`;
       return `<div class="usb-item"><h3>${esc(p.nome)}</h3><small>${esc(onde)}</small>${corpo}<div class="fim">${bot}</div></div>`;
     };
@@ -213,11 +228,11 @@ window.telasXBee = function (G) {
   function usbChegou(l) {
     const antes = JSON.stringify(X.usb.map((p) => p.xbee)); X.usb = l;
     if (ehUsb(X.no) && !daUsb(X.no) && !l.some((p) => p.fase === 'testando')) { avisar('O XBee que estava aberto saiu da USB.', true); X.no = LOCAL; redesenhar(); lerSeFaltar(); }
-    mostrarUsb();
+    mostrarUsb(); G.usbMudou();
     if (antes !== JSON.stringify(l.map((p) => p.xbee))) { const s = $('pagina').querySelector('[data-at-no]'); if (s && document.activeElement !== s) s.innerHTML = opcoesNos(X.no); }
   }
   async function vigiarUsb() {                 // só com a tela aberta; mais rápido enquanto procura
-    clearTimeout(X.relogio); if (!naTela()) return;
+    clearTimeout(X.relogio); if (!naTela() && !G.querUsb()) return;
     try { usbChegou((await (await pedir('/api/usb')).json()).portas || []); } catch (e) { /* o aviso de conexão já aparece no menu */ }
     clearTimeout(X.relogio); X.relogio = setTimeout(vigiarUsb, X.usb.some((p) => p.fase === 'testando') ? 700 : 4000);
   }
@@ -525,6 +540,7 @@ window.telasXBee = function (G) {
       if (await ler(d.atLer === 'tudo' ? todos() : visiveis().filter((c) => legivelPelaTela(c) && !some(c)).map((c) => c.cmd), 'Lendo')) lerSeFaltar();
     } else if (d.atFixo) poe(d.de, d.atFixo);
     else if (d.usb) usbPedir(d.usb, d.porta);
+    else if (d.usbLer) lerFicha(d.usbLer);
     else if (d.usbAbrir) { abrirNo(d.usbAbrir); G.desenhar(); lerSeFaltar(); }
     else if ('usbRede' in d) prepararRede();
     else if (d.atPadrao) { form()[d.atPadrao] = String(padrao(X.cat[d.atPadrao])).trim(); G.desenhar(); }
@@ -581,7 +597,8 @@ window.telasXBee = function (G) {
   pg.addEventListener('toggle', (e) => { const k = e.target.dataset.atBits; if (k) X.aberto[k] = e.target.open; else if ('atDobra' in e.target.dataset) X.dobra = e.target.open; }, true);
 
   return {
-    chegou, abrirNo, detalhe, texto, hexEspacado,
+    chegou, usb: { ver: vigiarUsb, ficha, botaoLer, ler: lerFicha, procurar: (porta) => usbPedir('testar', porta), item: (porta) => X.usb.find((p) => p.porta === porta) },
+    abrirNo, detalhe, texto, hexEspacado,
     telas: {
       xbee: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaXBee, ouve: [], pronto: () => { mostrarUsb(); atualizar(); }, aoAbrir: async () => { vigiarUsb(); if (await catalogo()) { redesenhar(); lerSeFaltar(); } } },
       console: { nome: 'Console', grupo: 'Configuração', icone: 'f120', html: telaConsole, ouve: [], pronto: () => { conferir(); encher('1'); encher('2'); }, aoAbrir: async () => { if (!X.grupos && await catalogo() && G.tela() === 'console') G.desenhar(); } },

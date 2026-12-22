@@ -231,6 +231,9 @@ PROIBIDOS_USB = {"NB", "SB", "P3", "P4"}
 MOTIVO_USB = "O comando {} cortaria a conversa com este XBee pela USB. Para mudá-lo, use o XCTU."
 
 
+FICHA_USB = {"NI", "ID", "AP", "BD", "CE", "SM", "JV", "SC", "ZS", "EE", "KY"}      # mudam o que a ficha mostra
+
+
 def eh_usb(no: str) -> bool:
     return no.startswith("usb:")
 
@@ -300,7 +303,7 @@ class ComandosAT:
         if not eh_usb(no):
             return self.cfg._exclusivo()
         lock = self.gw.usb.aberto(no)["trava"]
-        if not lock.acquire(timeout=1):
+        if not lock.acquire(timeout=15):                   # a leitura da ficha pelo +++ leva alguns segundos
             raise ErroNo("Outra configuração está em andamento. Aguarde terminar.")
         return lock
 
@@ -395,8 +398,11 @@ class ComandosAT:
             self.gw.identificar()
             return
         if eh_usb(no):
-            if "NI" in cmds:
-                self.gw.usb.renomear(no)
+            if any(c in FICHA_USB for c in cmds):
+                try:
+                    self.gw.usb.ler_ficha(no)
+                except (ErroNo, ConnectionError):
+                    pass                                   # a gravação já foi conferida; a ficha se atualiza na próxima leitura
             return
         self.cfg.configs.pop(no, None)
         row = self.gw.bridge.nodes.get(no)

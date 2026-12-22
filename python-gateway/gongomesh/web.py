@@ -53,7 +53,9 @@ def mask(tok: str) -> str:
 def portas(gw) -> list:
     """Portas seriais que existem agora, mais a que está em uso. /dev/serial0 é um apelido: a porta real dele não se repete."""
     achadas = [gw.cfg["serial_port"]]
-    if not gw.demo:
+    if gw.demo:
+        achadas += [a["porta"] for a in gw.usb.varrer()]
+    else:
         achadas += [p for p in ("/dev/serial0",) if os.path.exists(p)]     # XBee nos pinos do Raspberry
         try:
             from serial.tools import list_ports
@@ -219,6 +221,9 @@ class Handler(BaseHTTPRequestHandler):
                 (usb.testar if self.path.endswith("testar") else usb.soltar)(str(d["porta"]))
                 return self._json(200, {"ok": True, "portas": usb.lista()})
             ieee = str(d["no"]).lower()
+            if self.path == "/api/usb/ler":
+                self.gw.usb.ler_ficha(ieee)
+                return self._json(200, {"ok": True, "portas": self.gw.usb.lista()})
             if self.path.startswith("/api/at/") and ieee == comandos_at.LOCAL:
                 pass
             elif self.path.startswith("/api/at/") and comandos_at.eh_usb(ieee):

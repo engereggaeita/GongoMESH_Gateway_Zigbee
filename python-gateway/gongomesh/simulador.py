@@ -230,11 +230,14 @@ class SerialUsbSimulada:
                 txt, self._linha = self._linha.split(b"\r", 1)
                 self._digitado(txt.decode("latin-1"))
         elif no.val("AP") in (1, 2):
+            escape = no.val("AP") == 2
+            if self._leitor.escaped != escape:
+                self._leitor = xb.FrameReader(escape)
             for fr in self._leitor.feed(dados):
                 if fr.type in (xb.AT_COMMAND, xb.AT_COMMAND_QUEUE):
                     cmd = fr.data[1:3].decode()
                     st, v = no.comando(cmd, fr.data[3:], fr.type == xb.AT_COMMAND)
-                    self._emite(xb.build_frame(bytes([xb.AT_RESPONSE, fr.data[0]]) + fr.data[1:3] + bytes([st]) + v))
+                    self._emite(xb.build_frame(bytes([xb.AT_RESPONSE, fr.data[0]]) + fr.data[1:3] + bytes([st]) + v, escape))
         elif dados == b"+++" and silencio >= 1:
             m.em_comando = True
             self._emite(b"OK\r")
@@ -277,9 +280,18 @@ def criar_gateway():
                                                poster=lambda *a: (200, "demo")))
     gw.link = XBeeLink("simulada", 9600, on_frame=gw.on_frame, on_tx=gw.bridge.on_tx, serial_factory=lambda: serial)
     gw.demo, gw.serial_sim = True, serial
-    adaptadores = {"/dev/ttyUSB0": XBeeUsbSimulado(NoSimulado("0013A20041000077", 0xFFFE, "XBEENOVO"), 9600, 0),
+    adaptadores = {"/dev/ttyUSB0": XBeeUsbSimulado(NoSimulado("0013A20041000077", 0xEF85, ""), 9600, 0),
                    "/dev/ttyUSB1": XBeeUsbSimulado(NoSimulado("0013A20040000088", 0xFFFE, "SENSOR8", S2), 115200, 2)}
-    gw.usb.abrir = lambda porta, baud: adaptadores[porta].abrir(baud)
+    # como um XBee 3 de fábrica que já entrou na rede: sem nome e em modo transparente
+    adaptadores["/dev/ttyUSB0"].no.r.update({"NI": b"", "HV": _b(0x414A, 2), "VR": _b(0x100B, 2), "CH": b"\x16", "MY": _b(0xEF85, 2)})
+    gw.usb.abrir = lambda porta, baud: adaptadores[porta].abrir(baud) if porta in adaptadores else serial
+    normal = gw.link.start
+
+    def abre():                                       # a conexão do gateway também pode ir para um adaptador
+        p, b = gw.link.port, gw.link.baud
+        gw.link._factory = lambda: adaptadores[p].abrir(b) if p in adaptadores else serial
+        normal()
+    gw.link.start = abre
     gw.usb.varrer = lambda: [{"porta": p, "nome": "Adaptador USB simulado", "serie": f"DEMO000{i}", "entrada": f"1-1.{i}"} for i, p in enumerate(adaptadores, 1)]
 
     def vida():

@@ -45,6 +45,40 @@ def varrer() -> List[dict]:
     return sorted(achados, key=lambda a: a["porta"])
 
 
+FICHA = ("NI", "SH", "SL", "HV", "VR", "AP", "BD", "ID", "OP", "CH", "AI", "MY", "CE", "JV", "SM")
+
+
+def resumo(v: Dict[str, bytes]) -> dict:
+    """Leitura do módulo em linguagem clara: situação em uma frase e ficha [comando, nome, valor, hexadecimal]."""
+    n = {c: int.from_bytes(x, "big") for c, x in v.items() if x and c != "NI"}
+    nome = v.get("NI", b"").decode("ascii", "replace").strip()
+    ieee = "".join(v[c].hex().upper().zfill(8) for c in ("SH", "SL"))
+    modelo = "XBee 3" if v.get("HV", b"")[:1] in (b"\x41", b"\x42", b"\x43") else "XBee anterior ao 3"
+
+    def opcao(c):
+        return CATALOGO[c]["opcoes"].get(n[c], f"Valor {n[c]:X}")
+    papel = "coordenador" if n.get("CE") == 1 else "end device" if n.get("SM") else "roteador"
+    na_rede = n.get("AI") == 0
+    if na_rede:
+        situacao = f"Na rede {n.get('OP', 0):X}, como {papel}"
+    else:
+        situacao = "Fora da rede" + (f": {opcao('AI')[0].lower()}{opcao('AI')[1:]}" if "AI" in n else "")
+    ficha = [["NI", "Nome", nome or "Sem nome", ""], ["HV", "Modelo", modelo, f"{n['HV']:X}" if "HV" in n else ""], ["SH", "Endereço 64 bits", ieee, ""]]
+    ficha += [[c, rotulo, texto(n[c]), f"{n[c]:X}" if c == "CH" else ""] for c, rotulo, texto in (
+        ("ID", "PAN ID configurado", lambda x: f"{x:X}" if x else "Qualquer rede"),
+        ("OP", "PAN ID em uso", lambda x: f"{x:X}" if na_rede else "Nenhum"),
+        ("CH", "Canal", lambda x: str(x) if x else "Nenhum"),
+        ("MY", "Endereço de 16 bits", lambda x: f"{x:04X}" if x != 0xFFFE else "Nenhum"),
+        ("AP", "Modo da serial", lambda x: opcao("AP")),
+        ("BD", "Baud rate", lambda x: str(BD.get(x, x))),
+        ("SM", "Sono", lambda x: opcao("SM")),
+        ("JV", "Confere o coordenador ao entrar", lambda x: "Sim" if x else "Não"),
+        ("VR", "Firmware", lambda x: f"{x:04X}"),
+    ) if c in n]
+    return {"ieee": ieee, "nome": nome, "modelo": modelo, "firmware": f"{n.get('VR', 0):04X}", "na_rede": na_rede, "pan": f"{n.get('OP', 0):X}",
+            "situacao": situacao, "ficha": ficha}
+
+
 class LinkComando:
     """Mesma pergunta e resposta do XBeeLink.at(), só que digitando AT no modo de comando."""
 
@@ -177,10 +211,19 @@ class XBeesUsb:
         self.gw, self.abrir, self.varrer = gw, abrir, varredura
         self.abertos: Dict[str, dict] = {}                 # "usb:<ieee>" -> {porta, link, baud, modo, xbee, trava}
         self.estado: Dict[str, dict] = {}                  # porta -> {fase, texto}
+        self.cts: Dict[str, bool] = {}                     # porta -> o módulo sinaliza que pode receber (pista de que está ligado)
         self._trava = threading.Lock()
 
     # ---------- portas ----------
+    def eh_adaptador(self, porta: str) -> bool:
+        real = os.path.realpath(porta)
+        return any(os.path.realpath(a["porta"]) == real for a in self.varrer())
+
     def _do_coordenador(self, porta: str) -> bool:
+        """Só conta se alguém respondeu nela: um adaptador mudo salvo como coordenador pode ser procurado."""
+        return bool(self.gw.xbee or self.gw.link.frames_rx) and self._salva(porta)
+
+    def _salva(self, porta: str) -> bool:
         return os.path.realpath(porta) == os.path.realpath(self.gw.cfg["serial_port"])
 
     def lista(self) -> List[dict]:
@@ -224,7 +267,7 @@ class XBeesUsb:
         if porta not in {a["porta"] for a in self.varrer()}:
             raise ErroNo("Este adaptador não está mais na USB.")
         if self._do_coordenador(porta):
-            raise ErroNo("Esta porta está escolhida como a do coordenador. Troque a conexão do gateway para /dev/serial0 e teste de novo.")
+            raise ErroNo("Este adaptador é o coordenador do gateway. Para usar outro, troque a porta na janela de conexão.")
         if self.ocupada(porta):
             raise ErroNo("Este adaptador já está sendo testado.")
         self.soltar(porta)
@@ -236,12 +279,16 @@ class XBeesUsb:
 
     def _testa(self, porta: str) -> None:
         try:
+            if self._salva(porta):
+                self._fase(porta, "testando", "Voltando o coordenador para a placa…")
+                self.gw.liberar_usb(porta)
             achado = self.procurar(porta)
             if achado:
                 self._liga(porta, *achado)
                 return
-            self._fase(porta, "mudo", "Nenhuma resposta em nenhuma velocidade, nem em modo API nem em modo transparente. Confira se o XBee está bem encaixado e na "
-                       "posição certa, e se o LED de energia do adaptador acende. Um módulo que dorme só responde acordado.")
+            sinal = ("O adaptador recebe o sinal CTS, sinal de que há um módulo ligado. Ele pode estar dormindo ou em uma velocidade fora do comum."
+                     if self.cts.get(porta) else "O adaptador também não recebe o sinal CTS do módulo. Confira o encaixe, a posição do XBee e o LED de energia.")
+            self._fase(porta, "mudo", "Nenhuma resposta em nenhuma velocidade, nem em modo API nem em modo transparente. " + sinal)
             self.gw.event(f"XBee na USB ({porta}): nenhuma resposta.", "warn")
         except Exception as e:
             self._fase(porta, "erro", f"Não consegui usar {porta}: {e}")
@@ -258,6 +305,7 @@ class XBeesUsb:
                 continue                                    # o adaptador não chega a esta velocidade
             try:
                 ap = perguntar_api(ser)
+                self.cts[porta] = bool(getattr(ser, "cts", False))
             finally:
                 ser.close()
             if ap is not None:
@@ -269,6 +317,22 @@ class XBeesUsb:
                     return baud, COMANDO
             finally:
                 link.stop()
+        return None
+
+    def velocidade_api(self, porta: str, primeira: int) -> Optional[int]:
+        """Velocidade em que um módulo em modo API responde nesta porta; None se nenhuma."""
+        for baud in dict.fromkeys((primeira, *BAUDS)):
+            try:
+                ser = self.abrir(porta, baud)
+            except Exception:
+                continue
+            try:
+                if perguntar_api(ser) is not None:
+                    return baud
+            except Exception:
+                return None
+            finally:
+                ser.close()
         return None
 
     def _novo_link(self, porta: str, baud: int, modo: str):
@@ -285,15 +349,14 @@ class XBeesUsb:
         return False
 
     def _identifica(self, link) -> dict:
-        def v(c):
+        v = {}
+        for c in FICHA:
             r = link.at(c)
-            return r[0].value if r and r[0].ok else b""
-        hv = v("HV")
-        serie = [v("SH"), v("SL")]
-        if not all(serie):
+            if r and r[0].ok:
+                v[c] = r[0].value
+        if not v.get("SH") or not v.get("SL"):
             raise ErroNo("o XBee respondeu, mas não informou o endereço. Teste de novo")
-        return {"ieee": "".join(s.hex().upper().zfill(8) for s in serie), "nome": v("NI").decode("ascii", "replace").strip(),
-                "modelo": "XBee 3" if hv[:1] in (b"\x41", b"\x42", b"\x43") else "XBee anterior ao 3", "firmware": v("VR").hex().upper()}
+        return resumo(v)
 
     def _liga(self, porta: str, baud: int, modo: str) -> str:
         link = self._novo_link(porta, baud, modo)
@@ -320,9 +383,19 @@ class XBeesUsb:
             raise ErroNo("Este XBee não está mais na USB. Escolha outro na lista ou teste o adaptador de novo.")
         return x
 
-    def renomear(self, no: str) -> None:
+    def reler(self, no: str) -> None:
+        """Atualiza a ficha. Quem chama segura a trava do módulo."""
         x = self.aberto(no)
         x["xbee"] = self._identifica(x["link"])
+
+    def ler_ficha(self, no: str) -> None:
+        trava = self.aberto(no)["trava"]
+        if not trava.acquire(timeout=2):
+            raise ErroNo("O XBee está sendo lido ou gravado. Aguarde terminar.")
+        try:
+            self.reler(no)
+        finally:
+            trava.release()
 
     def religar(self, no: str, bd: Optional[int], ap: Optional[int]) -> bool:
         """Depois de aplicar BD ou AP: volta a falar com o módulo do jeito novo, na mesma porta."""
