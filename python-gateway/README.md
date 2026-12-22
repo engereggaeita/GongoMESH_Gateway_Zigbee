@@ -28,6 +28,7 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 
 ## Telas da BEESP MF (v2.2)
 - Menu lateral com botão sanduíche: Dispositivos, Saída digital, Entrada digital, Leitura analógica, Saída PWM, Configurar XBee, Console e Pinos da BEESP MF.
+- No alto, a trilha mostra onde você está, com Voltar e Fechar. O Voltar do navegador anda pelas telas e capítulos do painel e, com uma janela aberta, só fecha a janela.
 - Porta serial, baud rate e **Conectar** abrem numa janela ao entrar no painel (e pelo botão no alto do menu) e valem na hora, sem reiniciar o serviço. Se a porta não abrir, a anterior é mantida.
 - Pinagem da brochura V1.2 em `gongomesh/beesp.py` (um lugar só; as telas leem dali). Temperatura (TMP36) no AD3 e LDR no AD2.
 - `Pinos da BEESP MF` lê o nó, envia só o que muda, aplica tudo de uma vez (`AC`), confere lendo de novo e, se pedido, grava (`WR`).

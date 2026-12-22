@@ -80,7 +80,7 @@
   const foraDoModo = (c) => `<div class="fora"><span>Agora: ${MODOS[cfg().pinos[c].modo].toLowerCase()}.</span><button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button></div>`;
 
   // telas de comandos AT e console, em xbee.js
-  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
+  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
 
   // ---------- telas ----------
   const TELAS = {
@@ -196,9 +196,9 @@
     return '<div class="grade gauges">' + Object.entries(GAUGES).map(([k, d]) => {
       const q = valorGauge(k, b), tem = q.v !== undefined, c = canalDe(k);
       const palco = k === 'chuva' ? `<div class="chuva"><i style="height:${tem ? q.v : 0}%"></i><b class="num">${tem ? br(q.v, 1) + '%' : 'N/D'}</b></div>` : '';
-      const escolha = d.canal ? '' : `<label class="campo">Canal do sensor<select data-canal="${k}"><option value="">Sem sensor</option>${ANALOGICOS().map((x) => `<option value="${x}" ${x === c ? 'selected' : ''}>${S.pinos[x].dio}, no lugar de ${esc(S.pinos[x].sensor)}</option>`).join('')}</select></label>`;
+      const escolha = d.canal ? '' : `<select data-canal="${k}" aria-label="Canal do sensor de ${d.nome.toLowerCase()}"><option value="">Sem sensor ligado</option>${ANALOGICOS().map((x) => `<option value="${x}" ${x === c ? 'selected' : ''}>${S.pinos[x].dio}, no lugar de ${esc(S.pinos[x].sensor)}</option>`).join('')}</select>`;
       return `<div class="card g ${tem ? '' : 'sem'}"><h2>${d.nome}</h2><div class="palco" data-gauge="${k}" role="img" aria-label="${d.nome}: ${tem ? br(q.v, 1) : esc(q.motivo)}">${palco}</div>
-        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV` : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button>' : ''}${escolha}</div>`;
+        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV` : !c && !d.canal ? '' : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button>' : ''}${escolha}</div>`;
     }).join('') + '</div>';
   }
   function encaixarGauges() {
@@ -210,7 +210,21 @@
       g.update({ valueBox: q.v !== undefined });
       g.value = q.v !== undefined ? q.v : g.options.minValue;
     });
+    medirGauges();
   }
+  // os seis cabem na tela: 3 x 2 quando há altura, ou todos em uma linha; no celular, 2 por linha
+  function medirGauges() {
+    const el = $('pagina').querySelector('.gauges'); if (!el) return;
+    const pg = $('pagina'), W = el.clientWidth, H = pg.clientHeight - (el.getBoundingClientRect().top - pg.getBoundingClientRect().top + pg.scrollTop) - 20, VAO = 12, LADOS = 32, RESTO = 126;
+    const lado = (col) => Math.min((W - VAO * (col - 1)) / col - LADOS, (H - VAO * (6 / col - 1)) / (6 / col) - RESTO, 250);
+    let col = 3; if (W < 700) col = 2; else if (lado(3) < 180 && lado(6) > lado(3)) col = 6;
+    const t = W < 700 ? Math.min((W - VAO) / 2 - LADOS, 250) : Math.max(lado(col), 110);
+    el.style.setProperty('--colunas', col); el.style.setProperty('--lado', Math.floor(t) + 'px');
+    el.classList.toggle('juntos', col === 6);
+    const sobra = pg.scrollHeight - pg.clientHeight;      // legenda em duas linhas ou botão a mais: desconta do desenho
+    if (W >= 700 && sobra > 0) el.style.setProperty('--lado', Math.max(110, Math.floor(t - sobra / (6 / col))) + 'px');
+  }
+  new ResizeObserver(() => medirGauges()).observe($('pagina'));
 
   function telaAnalogica() {
     const imp = impedimento();
@@ -218,10 +232,12 @@
     if (imp) return barraNo() + imp;
     const a = S.amostras[S.no] || {}, b = a.beesp || {}, ms = cfg().ir_ms;
     const ativos = ANALOGICOS().filter((c) => cfg().pinos[c].modo === 'analogico');
-    const nota = !ativos.length ? '' : `<p class="nota">${ms ? `O nó envia uma leitura a cada ${br(ms / 1000, ms % 1000 ? 1 : 0)} s.` : 'O envio automático está desligado neste nó. Use Ler agora ou escolha um intervalo em Pinos da BEESP MF.'}</p>`;
+    const nota = !ativos.length ? '' : `<span class="info">${ms ? `Leitura a cada ${br(ms / 1000, ms % 1000 ? 1 : 0)} s.` : 'O envio automático está desligado neste nó. Use Ler agora ou escolha um intervalo em Pinos da BEESP MF.'}</span>`;
+    const lidos = ativos.map((c) => b[c]).filter(Boolean), limite = lidos.length > 1 && lidos.every((r) => r.contagem >= 1022)
+      ? '<p class="nota alerta">Todas as entradas estão no valor máximo (1023). Confira se este XBee está na BEESP MF: sem os sensores ligados, os valores não valem.</p>' : '';
     const vista = `<div class="modo" role="group" aria-label="Forma de exibição">${[['gauges', 'Gauges'], ['cartoes', 'Cartões e gráfico']].map(([v, n]) => `<button data-vista="${v}" aria-pressed="${S.vista === v}">${n}</button>`).join('')}</div>`;
-    if (S.vista === 'gauges') return barraNo(ler + vista) + nota + telaGauges(b);
-    return barraNo(ler + vista) + nota + '<div class="grade dupla">' + ANALOGICOS().map((c) => {
+    if (S.vista === 'gauges') return barraNo(ler + vista + nota) + limite + telaGauges(b);
+    return barraNo(ler + vista + nota) + limite + '<div class="grade dupla">' + ANALOGICOS().map((c) => {
       const p = S.pinos[c], r = b[c], ok = cfg().pinos[c].modo === 'analogico';
       return `<div class="card pino"><div><h2>${p.sensor}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>${!ok ? foraDoModo(c) : !r ? '<div class="sub">Aguardando a primeira leitura</div>'
         : `<div class="valor">${br(r.valor, 1)}<small>${r.unidade}</small></div>${r.unidade === '%' ? `<div class="medidor"><i style="width:${Math.max(0, Math.min(100, r.valor))}%"></i></div>` : ''}<div class="sub num">${br(r.mv, 0)} mV, contagem ${r.contagem} de 1023</div>${grafico(c)}`}</div>`;
@@ -446,19 +462,57 @@
     // não troca a tela debaixo de quem está com uma lista aberta ou arrastando o controle
     if (TELAS[atual].ouve.includes(tipo) && !(el && $('pagina').contains(el) && el.matches('select,input[type=range]'))) desenhar();
   }
-  function ir(t) {
+  // ---------- navegação: histórico do navegador, barra do alto e janelas ----------
+  const CURSO = { teoria: ['gm-teoria', () => window.TeoriaZigbee, 'data-tz-cap'], tutorial: ['gm-beesp', () => window.TutorialBeesp, 'data-bm-cap'] };
+  const N = { capitulo: '' };
+  const capituloDe = (t) => (CURSO[t] ? lembrar(CURSO[t][0]) || '' : '');
+  const enderecoDe = (t) => '#' + t + (capituloDe(t) ? '/' + capituloDe(t) : '');
+  const fundo = () => (history.state && history.state.n) || 0;
+  /** modo: '' cria um passo no histórico, 'troca' substitui o atual, 'volta' só mostra o que o navegador já trouxe. */
+  function anotar(modo) {
+    const url = enderecoDe(atual); N.capitulo = capituloDe(atual);
+    if (modo === 'volta' || (!modo && location.hash === url && history.state)) return;
+    if (modo === 'troca') history.replaceState({ n: fundo() }, '', url); else history.pushState({ n: fundo() + 1 }, '', url);
+  }
+  function abrirDialogo(d) {                   // com a janela aberta, o Voltar do navegador só fecha a janela
+    d.showModal(); history.pushState({ n: fundo() + 1, janela: true }, '', location.hash);
+    d.addEventListener('close', () => { if (history.state && history.state.janela) history.back(); }, { once: true });
+  }
+  addEventListener('popstate', () => {
+    const j = [...document.querySelectorAll('dialog[open]')].pop();
+    if (j && !(history.state && history.state.janela)) { j.close(); }
+    const [t, cap] = location.hash.slice(1).split('/');
+    if (CURSO[t] && cap && cap !== capituloDe(t)) { try { localStorage.setItem(CURSO[t][0], cap); } catch (e) { /* sem armazenamento */ } if (t === atual) CURSO[t][1]().abrir(cap); }
+    if (t !== atual) ir(t, 'volta'); else { N.capitulo = capituloDe(t); barra(); }
+  });
+  const mudouCapitulo = () => { if (CURSO[atual] && capituloDe(atual) !== N.capitulo) { anotar(''); barra(); } };
+  document.addEventListener('click', mudouCapitulo); document.addEventListener('change', mudouCapitulo);
+  function nomeCapitulo() {
+    const c = CURSO[atual] && $('pagina').querySelector('h1'); return c ? c.textContent : '';
+  }
+  function barra() {
+    const cap = nomeCapitulo(), volta = `<button class="nav-volta" data-nav="voltar" ${fundo() ? '' : 'disabled'}>${ic('f060')}Voltar</button>`;
+    const t = TELAS[atual], sep = '<i class="nav-sep" aria-hidden="true">›</i>';
+    $('navega').innerHTML = volta + `<div class="nav-trilha"><button data-ir="dispositivos">Início</button>${atual === 'dispositivos' ? '' : `${sep}<span>${t.grupo}</span>${sep}${cap ? `<span>${esc(t.nome)}</span>${sep}<strong>${esc(cap)}</strong>` : `<strong>${esc(t.nome)}</strong>`}`}</div>` +
+      (atual === 'dispositivos' ? '' : `<button class="nav-fecha" data-nav="fechar">${ic('f00d')}Fechar</button>`);
+  }
+  $('navega').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ir) ir(b.dataset.ir); else if (b.dataset.nav === 'voltar') history.back(); else ir('dispositivos');
+  };
+  function ir(t, modo = '') {
     if (!TELAS[t]) t = 'dispositivos';
     atual = t;
     document.body.classList.remove('menu-aberto');
     $('titulo').textContent = TELAS[t].nome; $('trilha').textContent = TELAS[t].grupo;
     document.title = TELAS[t].nome + ' | GongoMESH Gateway';
     document.querySelectorAll('.item[data-ir]').forEach((b) => { const a = b.dataset.ir === t; b.classList.toggle('ativo', a); a ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-    if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
     $('pagina').textContent = ''; $('pagina').scrollTop = 0; S.excluir = S.admResultado = '';
     desenhar(); lerSeFaltar(); atualizarAdmin();
     if (t === 'admin') carregarAdmin();
     if (TELAS[t].aoAbrir) TELAS[t].aoAbrir();
     $('terminal').hidden = t === 'console';
+    anotar(modo); barra();
   }
   function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
   function escolher(id) { S.no = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
@@ -647,14 +701,14 @@
   function abrirJanela() {
     if ($('splash').open) return;
     $('splash').append($('avisos'));            // a janela fica acima de tudo: os avisos vão junto
-    $('splash').showModal(); XB.usb.ver(); $('splash-continuar').focus();
+    abrirDialogo($('splash')); XB.usb.ver(); $('splash-continuar').focus();
   }
   $('btn-serial').onclick = () => { document.body.classList.remove('menu-aberto'); abrirJanela(); };
-  $('splash-continuar').onclick = () => $('splash').close();
+  $('splash-continuar').onclick = $('splash-x').onclick = () => $('splash').close();
   $('splash').onclose = () => { document.body.append($('avisos')); try { sessionStorage.setItem('gm-splash', '1'); } catch (e) { /* abre de novo na próxima */ } };
   $('splash-estado').onclick = (e) => { const b = e.target.closest('[data-admin]'); if (b) acaoAdmin(b.dataset.admin);
     const l = e.target.closest('[data-usb-ler]'); if (l) XB.usb.ler(l.dataset.usbLer);
-    const u = e.target.closest('[data-usb-configurar]'); if (u) { $('splash').close(); XB.abrirNo(u.dataset.usbConfigurar); ir('xbee'); } };
+    const u = e.target.closest('[data-usb-configurar]'); if (u) { XB.abrirNo(u.dataset.usbConfigurar); ir('xbee', history.state && history.state.janela ? 'troca' : ''); $('splash').close(); } };
   $('conexao').onchange = () => { const p = campo('porta').value; S.usbEscolhida = naUsb(p) ? p : ''; janela(); if (S.usbEscolhida) XB.usb.ver(); };
   $('conexao').onsubmit = async (e) => {
     e.preventDefault(); if (!S.serial || S.conectando) return;
@@ -714,7 +768,6 @@
   };
   $('backdrop').onclick = () => document.body.classList.remove('menu-aberto');
   addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('menu-aberto'); });
-  addEventListener('hashchange', () => ir(location.hash.slice(1)));
   $('tema').onchange = (e) => tema(e.target.value);
   $('btn-sair').onclick = async () => { try { await fetch('/sair', { method: 'POST' }); } catch (e) { /* o login avisa se o gateway sumiu */ } location.replace('/login.html'); };
   $('btn-terminal').onclick = () => {
@@ -747,7 +800,9 @@
   if (lembrar('gm-menu') === '0') document.body.classList.add('menu-oculto');
   carregar().catch(() => { status(null); avisar('Não consegui falar com o gateway. Recarregue a página em alguns segundos.', true); })
     .then(() => {
-      ir(location.hash.slice(1)); ouvir();
+      const [t0, c0] = location.hash.slice(1).split('/');
+      if (CURSO[t0] && c0) { try { localStorage.setItem(CURSO[t0][0], c0); } catch (e) { /* sem armazenamento */ } }
+      ir(t0, 'troca'); ouvir();
       let vista = null; try { vista = sessionStorage.getItem('gm-splash'); } catch (e) { /* sem armazenamento: mostra */ }
       if (S.serial && !(vista && S.serial.serial.conectada)) abrirJanela();
     });

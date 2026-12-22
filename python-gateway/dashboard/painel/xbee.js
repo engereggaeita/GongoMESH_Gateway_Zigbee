@@ -29,7 +29,7 @@ window.telasXBee = function (G) {
       d.innerHTML = `<h2>${esc(titulo)}</h2><p>${esc(texto)}</p><div class="fim"><button class="btn" value="nao" autofocus>Cancelar</button><button class="btn perigo" value="sim">${esc(rotulo)}</button></div>`;
       d.onclick = (e) => { const b = e.target.closest('button'); if (b) d.close(b.value); };
       d.onclose = () => { d.remove(); ok(d.returnValue === 'sim'); };
-      document.body.append(d); d.showModal();
+      document.body.append(d); G.janela(d);
     });
   }
   const ehUsb = (no) => no.startsWith('usb:');

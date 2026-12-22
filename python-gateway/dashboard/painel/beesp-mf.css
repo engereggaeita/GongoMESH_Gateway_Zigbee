@@ -1,14 +1,14 @@
 /* Tela "Tutorial BEESP MF". Usa as cores de painel.css; tudo aqui começa com .bm. */
 .bm{--b1:#4fc3f7;--b2:#43a047;display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;align-items:start}
-.bm-moldura{border:2px solid transparent;border-radius:12px;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(135deg,var(--b1),var(--b2)) border-box;box-shadow:-3px 3px 12px -3px color-mix(in srgb,var(--b1) 45%,transparent),3px 5px 14px -3px color-mix(in srgb,var(--b2) 45%,transparent);padding:18px;margin:18px 0}
-.bm-moldura.aviso{--b1:#ffb74d;--b2:#e5534b}
+.bm-moldura{border:2px solid transparent;border-radius:12px;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(120deg,var(--b1),var(--b2) 50%,var(--b3,#fbc93d)) border-box;box-shadow:-3px 3px 12px -3px color-mix(in srgb,var(--b1) 45%,transparent),3px 5px 14px -3px color-mix(in srgb,var(--b2) 45%,transparent);padding:18px;margin:18px 0}
+.bm-moldura.aviso{--b3:#e5534b;--b1:#ffb74d;--b2:#e5534b}
 .bm-moldura>:last-child{margin-bottom:0}
 .bm-indice{position:sticky;top:0;max-height:calc(100dvh - 190px);overflow-y:auto}
 .bm-indice h2{font-size:12px;font-weight:600;color:var(--mudo);padding:0 12px;margin:16px 0 4px}
 .bm-indice h2:first-child{margin-top:0}
 .bm-indice button{display:block;width:100%;min-height:36px;padding:7px 12px;border:0;border-radius:8px;background:none;color:var(--texto2);font-size:13px;line-height:1.35;text-align:left}
 .bm-indice button:hover{background:var(--hover);color:var(--texto)}
-.bm-indice button[aria-current]{background:rgba(67,160,71,.14);color:var(--ativo);font-weight:600}
+.bm-indice button[aria-current]{background:color-mix(in srgb,var(--ouro) 14%,transparent);color:var(--ouro);font-weight:600}
 .bm-escolha{display:none;margin-bottom:18px}
 .bm-escolha select{width:100%}
 .bm-texto{font-size:15px;line-height:1.65;color:var(--texto2);min-width:0}
@@ -16,7 +16,7 @@
 .bm-texto>h1:focus,.bm-texto>h1:focus-visible{outline:none}
 .bm-texto>h2{font-size:18px;font-weight:600;line-height:1.3;color:var(--texto);margin:32px 0 8px}
 .bm-texto h3{font-size:15px;font-weight:600;color:var(--texto);margin:0 0 6px}
-.bm-texto>p,.bm-texto>ul,.bm-texto>ol{max-width:72ch;margin:0 0 14px}
+.bm-texto>p,.bm-texto>ul,.bm-texto>ol{margin:0 0 14px}
 .bm-texto ul,.bm-texto ol{padding-left:22px}
 .bm-texto li{margin-bottom:6px}
 .bm-texto strong,.bm-texto dt{color:var(--texto)}
@@ -26,10 +26,10 @@
 .bm-texto th{white-space:normal}
 .bm-texto td{vertical-align:top}
 .bm-texto td:first-child{color:var(--texto);font-weight:500}
-.bm-aviso p{max-width:72ch;font-size:14px}
+.bm-aviso p{font-size:14px}
 .bm-fig{margin-left:0;margin-right:0}
 .bm-fig img{display:block;width:100%;height:auto;border-radius:6px;background:#fff}
-.bm-fig figcaption{font-size:13px;margin-top:12px;max-width:80ch}
+.bm-fig figcaption{font-size:13px;margin-top:12px;max-width:none}
 .bm-controles{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px}
 .bm-mapa{position:relative;min-width:680px;aspect-ratio:829/520;background:#fff url(beesp-mf/placa.png) center/100% 100% no-repeat;border-radius:6px;overflow:hidden}
 .bm-ponto{position:absolute;padding:0;border:2px solid rgba(255,255,255,.55);border-radius:5px;background:none;transform:translate(-50%,-50%)}

@@ -28,6 +28,7 @@
         <label class="tema"><select id="tema" aria-label="Cor do fundo"><option value="dark">Fundo preto</option><option value="gray">Fundo cinza</option><option value="light">Fundo claro</option></select></label>
         <button class="btn-icone largo" id="btn-sair"><i class="ic">&#xf2f5;</i><span>Sair</span></button>
       </header>
+      <nav class="navega" id="navega" aria-label="Navegação"></nav>
       <div class="demo" id="demo" hidden>Demonstração com nós simulados. Nada aqui vem de um XBee real.</div>
       <div class="pagina" id="pagina"></div>
       <section class="terminal" id="terminal">
@@ -44,6 +45,7 @@
     </main>
   </div>
   <dialog class="splash" id="splash" aria-labelledby="splash-titulo">
+    <button class="btn-icone fecha-janela" id="splash-x" aria-label="Fechar esta janela"><i class="ic">&#xf00d;</i></button>
     <div class="splash-lado">
     <img src="painel/logo.png" alt="SiriNEO Things">
     <h1 id="splash-titulo">Conecte ao coordenador</h1>
