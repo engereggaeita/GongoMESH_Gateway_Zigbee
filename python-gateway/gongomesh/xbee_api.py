@@ -10,6 +10,7 @@ ESCAPE = 0x7D
 XON = 0x11
 XOFF = 0x13
 NEEDS_ESCAPE = (START, ESCAPE, XON, XOFF)
+MAX_FRAME_LEN = 512  # folga sobre o maior frame real; acima disso é ruído na serial
 
 # Tipos de frame
 AT_COMMAND = 0x08
@@ -105,6 +106,19 @@ class FrameReader:
                 frames.append(Frame(payload[0], bytes(payload[1:])))
         return frames
 
+    def flush_stale(self) -> List[Frame]:
+        """Serial parada com um frame pela metade: descarta o 0x7E falso e recupera o que veio depois dele."""
+        frames: List[Frame] = []
+        while self._buf:
+            self.bad_checksums += 1
+            del self._buf[:1]
+            frames += self.feed(b"")
+        return frames
+
+    @property
+    def partial(self) -> bool:
+        return bool(self._buf)
+
     def _unescaped_view(self):
         """Retorna (bytes_logicos, bytes_consumidos_por_indice) a partir do buffer."""
         if not self.escaped:
@@ -130,6 +144,9 @@ class FrameReader:
         if len(logical) < 3:
             return None
         length = int.from_bytes(logical[1:3], "big")
+        if length > MAX_FRAME_LEN:
+            del self._buf[:1]  # 0x7E falso: não espera bytes que nunca virão
+            return b"", False
         total = 3 + length + 1
         if len(logical) < total:
             return None
@@ -164,6 +181,21 @@ def parse_at_response(f: Frame) -> Optional[AtResponse]:
 
 
 @dataclass
+class RemoteAtResponse(AtResponse):
+    ieee: str = ""
+    nwk: int = 0xFFFE
+
+
+def parse_remote_at_response(f: Frame) -> Optional[RemoteAtResponse]:
+    """Frame 0x97: id(1) IEEE(8) NWK(2) comando(2) status(1) valor."""
+    d = f.data
+    if f.type != REMOTE_AT_RESPONSE or len(d) < 14:
+        return None
+    return RemoteAtResponse(d[0], d[11:13].decode(errors="replace"), d[13], d[14:],
+                            d[1:9].hex().upper(), int.from_bytes(d[9:11], "big"))
+
+
+@dataclass
 class IoSample:
     ieee: str
     nwk: int
@@ -191,11 +223,17 @@ def parse_io_sample(f: Frame) -> Optional[IoSample]:
         return None
     ieee = d[0:8].hex().upper()
     nwk = int.from_bytes(d[8:10], "big")
-    # d[10] = receive options, d[11] = nº de amostras (sempre 1)
-    dig_mask = int.from_bytes(d[12:14], "big")
-    ana_mask = d[14]
-    pos = 15
-    sample = IoSample(ieee, nwk)
+    # d[10] = receive options; a partir de d[11] vem o bloco de amostras
+    return decode_samples(d[11:], IoSample(ieee, nwk))
+
+
+def decode_samples(d: bytes, sample: IoSample) -> IoSample:
+    """Bloco de amostras (nº, máscara digital, máscara analógica, valores): usado no 0x92 e na resposta do IS."""
+    if len(d) < 4:
+        return sample
+    dig_mask = int.from_bytes(d[1:3], "big")
+    ana_mask = d[3]
+    pos = 4
     if dig_mask:
         dig_vals = int.from_bytes(d[pos:pos + 2], "big")
         pos += 2
@@ -222,14 +260,17 @@ class NodeIdent:
 
 
 def parse_node_ident(f: Frame) -> Optional[NodeIdent]:
-    """Frame 0x95 (e resposta ND): IEEE de origem, NWK e NI."""
+    """Frame 0x95: src64(8) src16(2) opções(1) nwk(2) ieee(8) NI(str\\0) parent(2) type(1)..."""
     d = f.data
     if f.type != NODE_IDENT or len(d) < 22:
         return None
-    ieee = d[10:18].hex().upper()
-    nwk = int.from_bytes(d[18:20], "big")
-    name = d[20:].split(b"\x00")[0].decode(errors="replace")
-    return NodeIdent(ieee, nwk, name)
+    nwk = int.from_bytes(d[11:13], "big")
+    ieee = d[13:21].hex().upper()
+    raw_name = d[21:].split(b"\x00")[0]
+    rest = d[21 + len(raw_name) + 1:]
+    parent = int.from_bytes(rest[0:2], "big") if len(rest) >= 2 else 0xFFFE
+    dtype = rest[2] if len(rest) >= 3 else -1
+    return NodeIdent(ieee, nwk, raw_name.decode(errors="replace"), parent, dtype)
 
 
 def parse_nd_response(r: AtResponse) -> Optional[NodeIdent]:

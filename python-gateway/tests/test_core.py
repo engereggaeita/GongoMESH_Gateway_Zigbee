@@ -81,7 +81,7 @@ class FrameTests(unittest.TestCase):
 
 class DefaultsTests(unittest.TestCase):
     def test_default_adc_mapping_matches_engebot_board(self):
-        self.assertEqual((C.DEFAULT_DEVICE["adc_temp"], C.DEFAULT_DEVICE["adc_hum"]), ("AD2", "AD3"))
+        self.assertEqual((C.DEFAULT_DEVICE["adc_temp"], C.DEFAULT_DEVICE["adc_hum"]), ("AD3", ""))
 
 
 class SensorTests(unittest.TestCase):
@@ -246,6 +246,150 @@ class WebTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 401)
 
 
+class NoiseAndIdentTests(unittest.TestCase):
+    def test_node_ident_layout(self):
+        ieee, nwk = bytes.fromhex("0013A20040581A1E"), b"\x57\x4A"
+        data = ieee + nwk + b"\x02" + nwk + ieee + b"END AT\x00" + b"\x00\x00\x02\x01\xC1\x05\x10\x1E"
+        n = xb.parse_node_ident(xb.Frame(xb.NODE_IDENT, data))
+        self.assertEqual((n.ieee, n.nwk, n.name, n.parent, n.device_type), ("0013A20040581A1E", 0x574A, "END AT", 0, 2))
+
+    def test_false_start_with_huge_length(self):
+        frames = xb.FrameReader().feed(b"\x7E\xF0\x00" + io_sample_frame())
+        self.assertEqual([f.type for f in frames], [xb.IO_SAMPLE])
+
+    def test_link_recovers_frame_after_false_start(self):
+        from gongomesh import link as L
+        chunks = [b"\x7E\x01\x00" + io_sample_frame()]   # tamanho plausível: só o silêncio denuncia o ruído
+        got = threading.Event()
+
+        class Ser:
+            def read(self, n):
+                time.sleep(0.005)
+                return chunks.pop(0) if chunks else b""
+            def close(self): pass
+
+        old, L.STALE_S = L.STALE_S, 0.05
+        lk = L.XBeeLink("x", 9600, on_frame=lambda f: got.set(), serial_factory=Ser)
+        lk.start()
+        try:
+            self.assertTrue(got.wait(2))
+        finally:
+            lk.stop()
+            L.STALE_S = old
+
+
+class OutboxFixTests(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.tmp = tempfile.mkdtemp()
+        self.now = 1_000_000.0
+        p = mock.patch("gongomesh.sirineo.time.time", lambda: self.now)
+        p.start()
+        self.addCleanup(p.stop)
+        self.sent = []
+        self.reply = lambda p: 200
+
+    def make(self):
+        def poster(u, p, t):
+            code = self.reply(p)
+            if code == 200:
+                self.sent.append(p)
+            return code, ""
+        return Outbox(os.path.join(self.tmp, "o.db"), lambda: "http://x", lambda: 1, poster=poster)
+
+    def test_order_kept_after_network_failure(self):
+        ob = self.make()
+        self.reply = lambda p: 0
+        for i in (1, 2, 3):
+            ob.enqueue({"token": "a", "n": i})
+        ob.flush_once()
+        self.reply = lambda p: 200
+        ob.flush_once()
+        self.assertEqual(self.sent, [])
+        self.now += 6
+        ob.flush_once()
+        self.assertEqual([p["n"] for p in self.sent], [1, 2, 3])
+
+    def test_device_error_does_not_block_others(self):
+        ob = self.make()
+        self.reply = lambda p: 403 if p["token"] == "a" else 200
+        for tok, i in (("a", 1), ("a", 2), ("b", 3)):
+            ob.enqueue({"token": tok, "n": i})
+        ob.flush_once()
+        self.assertEqual([p["n"] for p in self.sent], [3])
+        self.assertEqual(ob.pending(), 2)
+
+    def test_any_2xx_is_success(self):
+        ob = self.make()
+        self.reply = lambda p: 201
+        ob.enqueue({"n": 1})
+        self.assertEqual(ob.flush_once(), 1)
+        self.assertEqual(ob.pending(), 0)
+
+    def test_404_is_kept_for_a_day(self):
+        ob = self.make()
+        self.reply = lambda p: 404
+        ob.enqueue({"n": 1})
+        ob.flush_once()
+        self.assertEqual(ob.pending(), 1)
+        self.now += 24 * 3600 + 1
+        ob.flush_once()
+        self.assertEqual((ob.pending(), ob.dropped), (0, 1))
+
+    def test_late_reading_carries_measurement_time(self):
+        ob = self.make()
+        ob.enqueue({"n": 1})
+        ob.flush_once()
+        ob.enqueue({"n": 2})
+        self.now += 60
+        ob.flush_once()
+        self.assertNotIn("medido_em", self.sent[0])
+        self.assertEqual(self.sent[1]["medido_em"], "1970-01-12T13:46:40Z")
+
+    def test_only_latest_heartbeat_waits(self):
+        ob = self.make()
+        for i in range(3):
+            ob.enqueue({"n": i}, kind="heartbeat")
+        self.assertEqual(ob.pending(), 1)
+
+    def test_opens_database_from_2_1_0(self):
+        import sqlite3
+        db = sqlite3.connect(os.path.join(self.tmp, "o.db"))
+        db.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, payload TEXT,"
+                   " attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0)")
+        db.execute("INSERT INTO outbox(ts,payload) VALUES(?,?)", (self.now, '{"n": 7}'))
+        db.commit()
+        db.close()
+        self.assertEqual(self.make().flush_once(), 1)
+        self.assertEqual(self.sent[0]["n"], 7)
+
+
+class PanelFixTests(unittest.TestCase):
+    setUp = WebTests.setUp
+    tearDown = WebTests.tearDown
+
+    def test_accented_password(self):
+        import base64
+        self.gw.cfg["web_user"], self.gw.cfg["web_password"] = "josé", "ação"
+        def status(pw):
+            h = {"Authorization": "Basic " + base64.b64encode(f"josé:{pw}".encode()).decode()}
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.base + "/admin", headers=h)) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual((status("ação"), status("acao")), (200, 401))
+
+    def test_no_forced_refresh(self):
+        with urllib.request.urlopen(self.base + "/admin") as r:
+            self.assertNotIn('http-equiv="refresh"', r.read().decode())
+
+    def test_placeholder_token_sends_no_heartbeat(self):
+        self.gw.cfg["token"] = "COLE_AQUI_O_TOKEN_sneo_gw_..."
+        self.gw.send_heartbeat()
+        self.assertEqual(self.gw.outbox.pending(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -309,8 +453,8 @@ class DashboardTests(unittest.TestCase):
     def test_static_dashboard_files(self):
         st, body = self.raw_get("/home.html")
         self.assertEqual(st, 200)
-        self.assertIn(b"gm-socket.js", body)
-        self.assertNotIn(b"/socket.io/socket.io.js", body)
+        self.assertIn(b"painel/painel.js", body)
+        self.assertIn(b"gm-socket.js", self.raw_get("/home-classico.html")[1])
         self.assertEqual(self.raw_get("/assets/js/gm-socket.js")[0], 200)
         self.assertEqual(self.raw_get("/")[0], 200)  # index.html
 

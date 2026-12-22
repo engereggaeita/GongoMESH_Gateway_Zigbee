@@ -11,6 +11,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
+from . import beesp
 from . import config as C
 from . import provision
 
@@ -19,7 +20,7 @@ LOGO = os.path.join(C.BASE, "logo.png")
 DASHBOARD_DIR = os.path.join(C.BASE, "dashboard")
 
 CSS = """
-:root{--bg:#0a0c10;--p:#12161f;--p2:#181e2a;--b:#232c3d;--g:#00c853;--gd:#009624;--y:#ffb300;--t:#e6edf3;--m:#8b949e}
+:root{--bg:#0a0c10;--p:#12161f;--p2:#181e2a;--b:#232c3d;--g:#00c853;--gd:#009624;--y:#4fc3f7;--t:#e6edf3;--m:#8b949e}
 *{box-sizing:border-box}body{margin:0;font-family:'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--t)}
 .top{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;background:#07090d;border-bottom:1px solid var(--b);flex-wrap:wrap;gap:10px}
 .top h1{font-size:18px;margin:0}.top h1 span{color:var(--g)}.top img{height:34px;margin-right:12px;vertical-align:middle}
@@ -65,14 +66,22 @@ def mask(tok: str) -> str:
     return (tok[:10] + "…" + tok[-4:]) if tok and len(tok) > 16 else ("(vazio)" if not tok else "***")
 
 
+# Atualiza a página sozinha, mas nunca enquanto alguém preenche um formulário ou lê o resultado de uma ação.
+AUTO_REFRESH = """<script>
+let editando = location.pathname !== "/admin" || location.search.includes("adopt");
+document.addEventListener("input", () => { editando = true; });
+setInterval(() => { if (!editando) location.reload(); }, 15000);
+</script>"""
+
+
 def page(gw, body: str, msg: str = "") -> str:
     logo = '<img src="/logo.png" alt="">' if os.path.exists(LOGO) else ""
     return f"""<!DOCTYPE html><html lang="pt-br"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="15">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GongoMESH Gateway</title><style>{CSS}</style></head><body>
 <div class="top"><div>{logo}<h1 style="display:inline">GongoMESH <span>Zigbee Gateway</span> <small style="color:var(--m)">v{__version__}</small></h1></div>
 <div><a href="/home.html" style="color:var(--g);margin-right:14px">← Dashboard</a><span class="pill on">PAN {esc(gw.cfg['pan_id'])} • CH {esc(str(gw.cfg['channel']))}</span></div></div>
-<div class="wrap">{('<div class="card">' + msg + '</div>') if msg else ''}{body}</div></body></html>"""
+<div class="wrap">{('<div class="card">' + msg + '</div>') if msg else ''}{body}</div>{AUTO_REFRESH}</body></html>"""
 
 
 def render_home(gw, msg: str = "", adopt: str = "") -> str:
@@ -130,7 +139,7 @@ def render_home(gw, msg: str = "", adopt: str = "") -> str:
   <div class="row"><div><label>Nome</label><input name="nome" required></div>
   <div><label>Tipo</label><select name="tipo"><option value="temperature">Temperatura/Umidade</option><option value="button">Botão</option><option value="sensor">Sensor</option><option value="actuator">Atuador</option></select></div></div>
   <label>Token do dispositivo (sneo_dev_…)</label><input name="token" required>
-  <div class="row"><div><label>Canal ADC temperatura</label><input name="adc_temp" value="AD2"></div><div><label>Canal ADC umidade</label><input name="adc_hum" value="AD3"></div></div>
+  <div class="row"><div><label>Canal ADC temperatura</label><input name="adc_temp" value="AD3"></div><div><label>Canal ADC umidade (vazio = sem sensor)</label><input name="adc_hum" value=""></div></div>
   <label>Intervalo mínimo entre envios (s, 0 = todos)</label><input name="min_interval_s" value="0">
   <button>Adicionar</button></form></div>
  <div class="card"><h2>Nós descobertos (não cadastrados)</h2><table><tr><th>IEEE</th><th>Nome</th><th>Visto</th><th></th></tr>{disc}</table></div>
@@ -151,7 +160,8 @@ class Handler(BaseHTTPRequestHandler):
         if h.startswith("Basic "):
             try:
                 u, _, p = base64.b64decode(h[6:]).decode().partition(":")
-                return hmac.compare_digest(u, user) and hmac.compare_digest(p, pw)
+                return (hmac.compare_digest(u.encode(), user.encode())
+                        and hmac.compare_digest(p.encode(), pw.encode()))
             except Exception:
                 return False
         return False
@@ -168,6 +178,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def _deny(self):
         self._send(401, "Autenticação necessária", headers={"WWW-Authenticate": 'Basic realm="GongoMESH"'})
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False), "application/json")
+
+    def _node_api(self, raw_body: str):
+        """POST /api/no/<ação>: comandos da tela para um nó. Exige JSON (um formulário de outro site não consegue)."""
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            return self._json(415, {"ok": False, "erro": "Envie JSON."})
+        try:
+            d = json.loads(raw_body or "{}")
+            ieee = str(d["no"]).lower()
+            if len(ieee) != 16 or any(c not in "0123456789abcdef" for c in ieee):
+                raise beesp.ErroNo("Endereço do nó inválido.")
+            cfg = self.gw.bridge.config
+            acao = self.path.rsplit("/", 1)[-1]
+            if acao == "ler":
+                res = {"config": cfg.ler(ieee)}
+            elif acao == "configurar":
+                res = cfg.configurar(ieee, d)
+            elif acao == "saida":
+                res = cfg.saida(ieee, d.get("pino"), d.get("ligar") is True)
+            elif acao == "pwm":
+                res = cfg.pwm(ieee, d.get("pino"), d.get("pct"))
+            elif acao == "amostrar":
+                res = cfg.amostrar(ieee)
+            else:
+                return self._json(404, {"ok": False, "erro": "Ação desconhecida."})
+            return self._json(200, {"ok": True, **res})
+        except (beesp.ErroNo, ConnectionError) as e:
+            return self._json(200, {"ok": False, "erro": str(e)})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return self._json(400, {"ok": False, "erro": "Pedido inválido."})
 
     def _redirect(self):
         self._send(303, "", headers={"Location": "/admin"})
@@ -188,6 +230,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/devices":
             devs = [{**d, "token": mask(d["token"])} for d in C.load_devices()]
             return self._send(200, json.dumps(devs, ensure_ascii=False), "application/json")
+        if u.path == "/api/painel":
+            cadastrados = [d["ieee"].lower() for d in C.load_devices()]
+            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": cadastrados,
+                                    "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
+                                    "demo": gw.demo, "status": gw.status()})
         if u.path == "/healthz":
             ok = gw.link.connected
             return self._send(200 if ok else 503, "ok" if ok else "serial desconectada", "text/plain")
@@ -245,6 +292,8 @@ class Handler(BaseHTTPRequestHandler):
         gw = self.gw
         n = int(self.headers.get("Content-Length", 0) or 0)
         raw_body = self.rfile.read(min(n, 65536)).decode("utf-8")
+        if self.path.startswith("/api/no/"):
+            return self._node_api(raw_body)
         if self.path == "/socket/emit":
             try:
                 msg = json.loads(raw_body or "{}")
@@ -278,9 +327,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Dispositivo já cadastrado.")
                 dev = {**C.DEFAULT_DEVICE, "ieee": ieee, "nome": p.get("nome", "").strip(),
                        "tipo": p.get("tipo", "sensor"), "token": p.get("token", "").strip(), "ativo": True,
-                       "adc_temp": p.get("adc_temp", "AD2").strip().upper(),
-                       "adc_hum": p.get("adc_hum", "AD3").strip().upper(),
+                       "adc_temp": p.get("adc_temp", "AD3").strip().upper(),
+                       "adc_hum": p.get("adc_hum", "").strip().upper(),
                        "min_interval_s": float(p.get("min_interval_s", 0) or 0)}
+                lido = gw.bridge.config.configs.get(ieee.lower())
+                if lido:
+                    dev["vref_mv"] = lido["vref_mv"]
                 devs.append(dev)
                 C.save_devices(devs)
                 gw.discovered.pop(ieee, None)
@@ -301,8 +353,10 @@ class Handler(BaseHTTPRequestHandler):
                     res = {"ok": True, "msg": "heartbeat enfileirado"}
                 elif a == "enable_api":
                     gw.link.stop()  # libera a porta para o modo comando
-                    res = provision.enable_api_mode(gw.cfg["serial_port"], gw.cfg["baudrate"], 2 if gw.cfg["api_escaped"] else 1)
-                    gw.link.start()
+                    try:
+                        res = provision.enable_api_mode(gw.cfg["serial_port"], gw.cfg["baudrate"], 2 if gw.cfg["api_escaped"] else 1)
+                    finally:
+                        gw.link.start()
                 elif not gw.link.connected:
                     res = {"ok": False, "erro": "Serial desconectada."}
                 elif a == "info":

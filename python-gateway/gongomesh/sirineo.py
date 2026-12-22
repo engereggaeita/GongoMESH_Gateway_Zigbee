@@ -12,7 +12,13 @@ from typing import Callable, Optional, Tuple
 log = logging.getLogger("gongomesh.sirineo")
 
 # Códigos HTTP em que reenviar não adianta (token inválido etc.) -> descarta da fila
-PERMANENT_ERRORS = {400, 401, 404}
+PERMANENT_ERRORS = {400, 401}
+# 404 pode ser token desconhecido OU servidor fora do lugar: tenta por um dia antes de descartar
+NOT_FOUND_TTL_S = 24 * 3600
+# Após tantas falhas seguidas, o item deixa de segurar os seguintes do mesmo dispositivo
+MAX_BLOCKING_ATTEMPTS = 10
+# Leituras entregues com atraso maior que isto levam a hora da medição em `medido_em`
+LATE_S = 30
 
 
 def http_post(url: str, payload: dict, timeout: float = 10) -> Tuple[int, str]:
@@ -38,12 +44,16 @@ class Outbox:
         self._db_lock = threading.Lock()
         self._db.execute("""CREATE TABLE IF NOT EXISTS outbox(
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, payload TEXT,
-            attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0)""")
+            attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0, kind TEXT DEFAULT '')""")
+        if "kind" not in {c[1] for c in self._db.execute("PRAGMA table_info(outbox)")}:  # banco da v2.1.0
+            self._db.execute("ALTER TABLE outbox ADD COLUMN kind TEXT DEFAULT ''")
         self._db.commit()
         self._url, self._timeout, self._max = url_getter, timeout_getter, max_items_getter
         self._post = poster
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self._offline_until = 0.0
+        self._net_fails = 0
         self._thread: Optional[threading.Thread] = None
         self.sent_ok = 0
         self.sent_fail = 0
@@ -53,9 +63,12 @@ class Outbox:
         self.last_ok_ts = 0.0
 
     # ---------- API ----------
-    def enqueue(self, payload: dict) -> None:
+    def enqueue(self, payload: dict, kind: str = "") -> None:
+        """`kind` preenchido (ex.: "heartbeat"): só o mais recente desse tipo fica na fila."""
         with self._db_lock:
-            self._db.execute("INSERT INTO outbox(ts,payload) VALUES(?,?)", (time.time(), json.dumps(payload)))
+            if kind:
+                self._db.execute("DELETE FROM outbox WHERE kind=?", (kind,))
+            self._db.execute("INSERT INTO outbox(ts,payload,kind) VALUES(?,?,?)", (time.time(), json.dumps(payload), kind))
             n = self._db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
             over = n - self._max()
             if over > 0:  # descarta os mais antigos
@@ -83,19 +96,45 @@ class Outbox:
 
     # ---------- envio ----------
     def flush_once(self) -> int:
-        """Processa os itens vencidos, na ordem. Retorna quantos foram enviados."""
+        """Processa a fila mantendo a ordem de cada dispositivo. Retorna quantos foram enviados.
+
+        Sem rede, a fila inteira espera. Erro de um dispositivo (cota, 404, 5xx) segura só os itens dele.
+        """
         sent = 0
-        while not self._stop.is_set():
+        last_id = 0
+        held = set()  # tokens com um item anterior ainda aguardando nova tentativa
+        while not self._stop.is_set() and time.time() >= self._offline_until:
             with self._db_lock:
                 row = self._db.execute(
-                    "SELECT id,payload,attempts FROM outbox WHERE next_try<=? ORDER BY id LIMIT 1",
-                    (time.time(),)).fetchone()
+                    "SELECT id,ts,payload,attempts,next_try,kind FROM outbox WHERE id>? ORDER BY id LIMIT 1",
+                    (last_id,)).fetchone()
             if not row:
                 break
-            rid, raw, attempts = row
-            code, body = self._post(self._url(), json.loads(raw), self._timeout())
+            rid, ts, raw, attempts, next_try, kind = row
+            last_id = rid
+            payload = json.loads(raw)
+            token = payload.get("token")
+            if token in held:
+                continue
+            now = time.time()
+            if next_try > now:
+                if attempts < MAX_BLOCKING_ATTEMPTS:
+                    held.add(token)
+                continue
+            if not kind and now - ts > LATE_S:
+                payload["medido_em"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+            code, body = self._post(self._url(), payload, self._timeout())
             self.last_code = code
-            if code == 200:
+            if code == 0:  # sem rede: a culpa não é do item, então a fila toda espera sem marcá-lo
+                delay = min(60, 5 * (2 ** min(self._net_fails, 4)))
+                self._net_fails += 1
+                self._offline_until = time.time() + delay
+                self.sent_fail += 1
+                self.last_error = f"Sem rede: {body[:200]}"
+                log.warning("%s; novo envio em %ss", self.last_error, delay)
+                break
+            self._net_fails = 0
+            if 200 <= code < 300:
                 self._delete(rid)
                 self.sent_ok += 1
                 self.last_ok_ts = time.time()
@@ -104,19 +143,18 @@ class Outbox:
                 continue
             self.sent_fail += 1
             self.last_error = f"HTTP {code}: {body[:200]}"
-            if code in PERMANENT_ERRORS:
+            if code in PERMANENT_ERRORS or (code == 404 and now - ts > NOT_FOUND_TTL_S):
                 log.error("Descartado (HTTP %s): %s", code, body[:200])
                 self._delete(rid)
                 self.dropped += 1
                 continue
-            # 0 (sem rede), 403 (cota), 5xx: reagenda com backoff exponencial (máx. 5 min)
             delay = min(300, 5 * (2 ** min(attempts, 6)))
             with self._db_lock:
                 self._db.execute("UPDATE outbox SET attempts=attempts+1, next_try=? WHERE id=?",
                                  (time.time() + delay, rid))
                 self._db.commit()
             log.warning("Falha no envio (%s); novo envio em %ss", self.last_error, delay)
-            break  # preserva a ordem: não passa à frente do item que falhou
+            held.add(token)
         return sent
 
     def _delete(self, rid: int) -> None:

@@ -5,6 +5,7 @@ import threading
 import time
 from typing import Optional
 
+from . import beesp
 from . import config as C
 from . import sensors
 from . import xbee_api as xb
@@ -19,6 +20,7 @@ class Gateway:
     def __init__(self, link_factory=None, outbox_factory=None):
         self.cfg = C.load_config()
         self.started = time.time()
+        self.demo = False                                 # True só com --demo (nós simulados)
         self.events = collections.deque(maxlen=200)       # log de eventos para o painel
         self.last_reading = {}                            # ieee -> última leitura/telemetria
         self.discovered = {}                              # ieee -> info de nós não cadastrados
@@ -94,7 +96,11 @@ class Gateway:
         if "humidity" in vals:
             sv["relativeHumidity"] = vals["humidity"]
         name = dev["nome"] if dev is not C.DEFAULT_DEVICE else ""
-        self.bridge.publish_sample(sample_frame(name, s.ieee, s.nwk, s.digital, s.analog, sv))
+        frame = sample_frame(name, s.ieee, s.nwk, s.digital, s.analog, sv)
+        cfg = self.bridge.config.configs.get(s.ieee.lower(), {})
+        frame["beesp"] = beesp.leituras(s.analog, cfg.get("vref_mv", beesp.VREF_S2))
+        frame["ts"] = int(time.time() * 1000)
+        self.bridge.publish_sample(frame)
 
     def _seen(self, ieee: str, name: str = "", nwk: int = 0) -> None:
         if C.find_device(C.load_devices(), ieee) is None:
@@ -146,14 +152,15 @@ class Gateway:
             self.send_heartbeat()
 
     def send_heartbeat(self) -> None:
-        if not self.cfg.get("token"):
+        token = self.cfg.get("token")
+        if not token or token.startswith("COLE_AQUI"):  # vazio ou texto do arquivo de exemplo
             return
         self.outbox.enqueue({
             "token": self.cfg["token"], "gateway": self.cfg["gateway_id"],
             "nome": self.cfg["nome_no"], "pan_id": self.cfg["pan_id"],
             "origem": "heartbeat", "uptime_s": int(time.time() - self.started),
             "fila_pendente": self.outbox.pending(),
-        })
+        }, kind="heartbeat")
 
     # ---------- estado para o painel ----------
     def status(self) -> dict:

@@ -1,11 +1,11 @@
-# GongoMESH Zigbee Gateway v2.1 (SiriNEO Things)
+# GongoMESH Zigbee Gateway v2.2 (SiriNEO Things)
 
 Um serviço só no Raspberry: coordenador XBee (modo API) → telemetria → fila persistente → SiriNEO Things,
-com o **Dashboard original (Angular)** na página inicial e o painel de cadastro em `/admin`.
+com as telas no padrão da SiriNEO Things na página inicial e o painel de cadastro em `/admin`.
 
     XBee ──serial──► gateway (Python) ──► SiriNEO Things   (fila em disco, reenvia se a internet cair)
                           │
-                          ├── /            Dashboard (login, rede, terminal, medidores, comandos AT remotos)
+                          ├── /            telas da rede e da BEESP MF, terminal e configuração dos XBee
                           └── /admin       dispositivos, tokens SiriNEO, PAN/nome do coordenador, status da fila
 
 O Python é o único dono da porta serial. O Dashboard recebe os mesmos eventos que o Node enviava
@@ -24,7 +24,17 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 2. `/admin` → **Colocar coordenador em modo API (AP=1)** (só se o módulo ainda estiver em AP=0).
 3. `/admin` → **Aplicar PAN/Nome** e cole o **token do gateway** (`sneo_gw_...`) em Configuração.
 4. Dashboard → **Pesquisar** (ATND) → anote o endereço do nó → `/admin` → **Cadastrar** com o token `sneo_dev_...`.
-5. Canais ADC padrão (como no projeto original): AD0=potenciômetro, AD1=luz, AD2=temperatura, AD3=umidade. Ajuste `adc_temp`/`adc_hum` se a fiação for outra.
+5. Canais ADC padrão (BEESP MF V1.2): AD0=potenciômetro 2, AD1=potenciômetro 1, AD2=luz, AD3=temperatura, sem umidade. Ajuste `adc_temp`/`adc_hum` se a fiação for outra.
+
+## Telas da BEESP MF (v2.2)
+- Menu lateral com botão sanduíche: Dispositivos, Saída digital, Entrada digital, Leitura analógica, Saída PWM e Configurar XBee.
+- Pinagem da brochura V1.2 em `gongomesh/beesp.py` (um lugar só; as telas leem dali). Temperatura (TMP36) no AD3 e LDR no AD2.
+- `Configurar XBee` lê o nó, envia só o que muda, aplica tudo de uma vez (`AC`), confere lendo de novo e, se pedido, grava (`WR`).
+- Leitura analógica em gauges ou em cartões com gráfico. Umidade e chuva ficam sem valor até alguém escolher o canal do sensor.
+- PWM (`P0`/`P1` = 2, `M0`/`M1`) só existe no XBee 3. Retire os jumpers J2 e J3 para não acionar os relés por PWM.
+- API: `GET /api/painel` e `POST /api/no/{ler,configurar,saida,pwm,amostrar}` (JSON).
+- Ver as telas sem XBee: `python3 gongomesh_gateway.py --demo` (nós simulados, nada vai para a SiriNEO).
+- A tela anterior continua em `/home-classico.html`.
 
 ## O que mudou no Dashboard original
 - `localhost:3000` → endereços relativos; `/socket.io/socket.io.js` → `gm-socket.js`.
@@ -39,7 +49,8 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 ## Limitações conhecidas
 - Ainda não testado com o XBee e a BEESP MF reais (testado com XBee simulado em porta serial virtual).
 - Fórmulas de temperatura/umidade (copiadas do frame-parser.js original) a confirmar com leituras reais.
-- O login do Dashboard (`engebot`/`engebot`) é só da tela. Para proteger o servidor, defina `web_user` e
-  `web_password` em `config/gateway_config.json` (vale para o Dashboard e o `/admin`).
+- O login do Dashboard (`engebot`/`engebot`) é só da tela. Quem protege o servidor é `web_user`/`web_password` em
+  `config/gateway_config.json` (vale para o Dashboard e o `/admin`). Se estiverem vazios, o `install.sh` cria uma senha e a mostra no final.
+- Leituras entregues com mais de 30 s de atraso levam o campo `medido_em` (UTC). Falta confirmar se a SiriNEO o usa.
 - Sem HTTPS: use VPN (Tailscale) para acesso fora da rede local.
 - Nome do coordenador: alfanumérico, ≤ 20 caracteres (firmware 1014).

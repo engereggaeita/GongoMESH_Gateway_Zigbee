@@ -8,6 +8,8 @@ from . import xbee_api as xb
 
 log = logging.getLogger("gongomesh.link")
 
+STALE_S = 1.0  # serial parada por esse tempo no meio de um frame = frame falso ou cortado
+
 
 class XBeeLink:
     def __init__(self, port: str, baud: int, escaped: bool = False,
@@ -23,7 +25,7 @@ class XBeeLink:
         self._stop = threading.Event()
         self._write_lock = threading.Lock()
         self._fid = 0
-        self._pending: Dict[int, dict] = {}
+        self._pending: Dict[object, dict] = {}      # id (AT local) ou ("r", id) (AT remoto)
         self._pending_lock = threading.Lock()
         self.connected = False
         self.last_error = ""
@@ -64,6 +66,7 @@ class XBeeLink:
 
     def _run(self) -> None:
         backoff = 1.0
+        last_rx = time.monotonic()
         while not self._stop.is_set():
             try:
                 if not self._ser:
@@ -71,7 +74,11 @@ class XBeeLink:
                     backoff = 1.0
                 chunk = self._ser.read(256)
                 if chunk:
+                    last_rx = time.monotonic()
                     for fr in self._reader.feed(chunk):
+                        self._dispatch(fr)
+                elif self._reader.partial and time.monotonic() - last_rx > STALE_S:
+                    for fr in self._reader.flush_stale():
                         self._dispatch(fr)
             except Exception as e:  # porta sumiu, erro de leitura etc.
                 self.last_error = str(e)
@@ -84,9 +91,13 @@ class XBeeLink:
         self.frames_rx += 1
         self.last_frame_ts = time.time()
         resp = xb.parse_at_response(fr)
+        key = resp.frame_id if resp else None
+        if resp is None:
+            resp = xb.parse_remote_at_response(fr)
+            key = ("r", resp.frame_id) if resp else None
         if resp:
             with self._pending_lock:
-                slot = self._pending.get(resp.frame_id)
+                slot = self._pending.get(key)
                 if slot is not None:
                     slot["responses"].append(resp)
                     slot["event"].set()
@@ -106,8 +117,9 @@ class XBeeLink:
 
     # ---------- comandos AT ----------
     def _next_id(self) -> int:
-        self._fid = self._fid % 255 + 1
-        return self._fid
+        with self._pending_lock:
+            self._fid = self._fid % 255 + 1
+            return self._fid
 
     def at(self, cmd: str, param: bytes = b"", timeout: float = 2.0, collect: float = 0.0,
            on_response: Optional[Callable[[xb.AtResponse], None]] = None) -> List[xb.AtResponse]:
@@ -142,6 +154,21 @@ class XBeeLink:
     def remote_at(self, dest64: str, cmd: str, param: bytes = b"") -> None:
         """Envia AT remoto (sem aguardar resposta; ela chega como frame 0x97)."""
         self._write(xb.remote_at_command(dest64, cmd, param, self._next_id(), escaped=self.escaped))
+
+    def remote_at_wait(self, dest64: str, cmd: str, param: bytes = b"", apply: bool = True,
+                       timeout: float = 5.0) -> Optional[xb.RemoteAtResponse]:
+        """Envia AT remoto e aguarda a resposta (0x97) do nó. None = não respondeu a tempo."""
+        fid = self._next_id()
+        slot = {"event": threading.Event(), "responses": []}
+        with self._pending_lock:
+            self._pending[("r", fid)] = slot
+        try:
+            self._write(xb.remote_at_command(dest64, cmd, param, fid, apply=apply, escaped=self.escaped))
+            slot["event"].wait(timeout)
+            return slot["responses"][0] if slot["responses"] else None
+        finally:
+            with self._pending_lock:
+                self._pending.pop(("r", fid), None)
 
     def at_value(self, cmd: str, param: bytes = b"") -> Optional[bytes]:
         r = self.at(cmd, param)

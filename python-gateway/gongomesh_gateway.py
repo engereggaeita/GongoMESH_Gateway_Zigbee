@@ -27,10 +27,16 @@ def setup_logging(verbose: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="GongoMESH Zigbee Gateway")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--demo", action="store_true",
+                    help="abre as telas com nós simulados, sem XBee e sem enviar nada à SiriNEO")
     args = ap.parse_args()
     setup_logging(args.verbose)
 
-    gw = Gateway()
+    if args.demo:
+        from gongomesh import simulador
+        gw = simulador.criar_gateway()
+    else:
+        gw = Gateway()
     gw.start()
     srv = web.serve(gw)
     logging.getLogger("gongomesh").info("Painel em http://%s:%s", gw.cfg["web_host"], gw.cfg["web_port"])

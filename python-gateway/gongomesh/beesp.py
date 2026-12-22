@@ -1,0 +1,268 @@
+"""BEESP MF: pinagem do soquete XBee e configuração remota do nó (AT remoto, frames 0x17/0x97).
+
+Fonte da pinagem: "BEESP-MF IoT Pinout e Brochura V1.2". Os pinos 6, 7, 11 e 12 são compartilhados
+entre LED, relé e botão; por isso cada um tem um único modo por vez. Onde as páginas da brochura
+divergem (LED2/LED4), vale a serigrafia da placa, que concorda com a lista de jumpers.
+Comandos AT: manual Digi XBee 3 Zigbee (90001539).
+"""
+import threading
+from typing import Dict, List, Optional
+
+from . import config as C
+from . import sensors
+from . import xbee_api as xb
+
+DESLIGADO, SAIDA, ENTRADA, ANALOGICO, PWM = "desligado", "saida", "entrada", "analogico", "pwm"
+
+# comando AT -> descrição do pino. "ic" = bit no IC; "pr" = bit no PR/PD (a ordem é outra no manual)
+PINOS: Dict[str, dict] = {
+    "P1": {"pino": 7, "dio": "DIO11", "ic": 11, "pr": 12, "led": "LED7", "rele": "HK1", "botao": "PB-1",
+           "pwm": "M1", "jumper_saida": "b", "jumper_botao": "f", "modos": [DESLIGADO, SAIDA, ENTRADA, PWM]},
+    "P0": {"pino": 6, "dio": "DIO10", "ic": 10, "pr": 11, "led": "LED1", "rele": "HK2", "botao": "PB-2",
+           "pwm": "M0", "jumper_saida": "e", "jumper_botao": "g", "modos": [DESLIGADO, SAIDA, ENTRADA, PWM]},
+    "D7": {"pino": 12, "dio": "DIO7", "ic": 7, "pr": 13, "led": "LED4", "rele": "HK3", "botao": "PB-4",
+           "jumper_saida": "c", "jumper_botao": "h", "modos": [DESLIGADO, SAIDA, ENTRADA]},
+    "D4": {"pino": 11, "dio": "DIO4", "ic": 4, "pr": 0, "led": "LED2", "rele": "HK4", "botao": "PB-3",
+           "jumper_saida": "d", "jumper_botao": "i", "modos": [DESLIGADO, SAIDA, ENTRADA]},
+    "D0": {"pino": 20, "dio": "AD0", "sensor": "Potenciômetro 2", "tipo": "pot", "jumper_sensor": "o",
+           "modos": [DESLIGADO, ANALOGICO]},
+    "D1": {"pino": 19, "dio": "AD1", "sensor": "Potenciômetro 1", "tipo": "pot", "jumper_sensor": "n",
+           "modos": [DESLIGADO, ANALOGICO]},
+    "D2": {"pino": 18, "dio": "AD2", "sensor": "Luminosidade (LDR)", "tipo": "luz", "jumper_sensor": "m",
+           "modos": [DESLIGADO, ANALOGICO]},
+    "D3": {"pino": 17, "dio": "AD3", "sensor": "Temperatura (TMP36)", "tipo": "temp", "jumper_sensor": "l",
+           "modos": [DESLIGADO, ANALOGICO]},
+}
+DIGITAIS = [c for c, p in PINOS.items() if "ic" in p]
+VALOR = {DESLIGADO: 0, ANALOGICO: 2, PWM: 2, ENTRADA: 3, SAIDA: 4}
+
+STATUS = {1: "o nó recusou o comando", 2: "este módulo não tem esse comando", 3: "este módulo não aceita esse valor",
+          4: "o rádio não conseguiu entregar o comando ao nó"}
+XBEE3 = {0x41, 0x42, 0x43}
+VREF_AV = {0: 1250, 1: 2500, 2: 3300}   # comando AV (só XBee 3); AV=2 usa VDD, nominal 3,3 V
+VREF_S2 = 1200
+LEITURA = [*PINOS, "M0", "M1", "IR", "IC", "PR", "PD", "AV", "HV", "SM", "DH", "DL"]
+OPCIONAIS = {"M0", "M1", "PD", "AV", "HV", "SM"}   # nem todo módulo tem
+
+
+class ErroNo(Exception):
+    """Falha com mensagem pronta para a tela."""
+
+
+def modo_do_valor(cmd: str, v: Optional[int]) -> str:
+    if v in (4, 5):
+        return SAIDA
+    if v == 3:
+        return ENTRADA
+    if v == 2:
+        return PWM if "pwm" in PINOS[cmd] else ANALOGICO if ANALOGICO in PINOS[cmd]["modos"] else "outro"
+    return DESLIGADO if v == 0 else "outro"      # 1 = função especial de fábrica (RSSI, CTS…)
+
+
+def leituras(analog: Dict[str, int], vref_mv: int = VREF_S2) -> dict:
+    """Contagens do ADC -> valores para a tela, com a referência de tensão do módulo."""
+    out = {}
+    for cmd, p in PINOS.items():
+        if "sensor" not in p or p["dio"] not in analog:
+            continue
+        n = analog[p["dio"]]
+        mv = n * vref_mv / 1023.0
+        r = {"mv": round(mv), "contagem": n, "umidade": sensors.humidity_pct(n, vref_mv)}
+        if p["tipo"] == "temp":
+            r["valor"], r["unidade"] = round((mv - 500.0) / 10.0, 1), "°C"
+        else:
+            pct = n / 1023.0 * 100
+            r["valor"], r["unidade"] = round(100 - pct if p["tipo"] == "luz" else pct, 1), "%"
+        out[cmd] = r
+    return out
+
+
+class Configurador:
+    """Lê e grava a configuração de um nó. Uma operação por vez, para não embaralhar a rede."""
+
+    def __init__(self, gw, timeout: float = 5.0):
+        self.gw = gw
+        self.timeout = timeout
+        self.configs: Dict[str, dict] = {}     # ieee(minúsculo) -> última configuração lida
+        self._lock = threading.Lock()
+
+    # ---------- base ----------
+    def _cmd(self, ieee: str, cmd: str, param: bytes = b"", apply: bool = True, opcional: bool = False):
+        r = self.gw.link.remote_at_wait(ieee, cmd, param, apply=apply, timeout=self.timeout)
+        if r is None or r.status == 4:
+            raise ErroNo(f"O nó não respondeu ao comando {cmd}. Confira se ele está ligado; se for um nó que dorme, "
+                         "tente de novo quando ele acordar.")
+        if not r.ok:
+            if opcional:
+                return None
+            raise ErroNo(f"Comando {cmd}: {STATUS.get(r.status, f'erro {r.status}')}.")
+        return r.value
+
+    def _exclusivo(self):
+        if not self.gw.link.connected:
+            raise ErroNo("O gateway está sem comunicação com o coordenador XBee.")
+        if not self._lock.acquire(timeout=1):
+            raise ErroNo("Outra configuração está em andamento. Aguarde terminar.")
+        return self._lock
+
+    def _publica(self, ieee: str, cfg: dict) -> dict:
+        self.configs[ieee] = cfg
+        self.gw.bridge.hub.emit("nodeConfig", {"endereco64": ieee, "config": cfg})
+        return cfg
+
+    def _lido(self, ieee: str, cfg: dict) -> dict:
+        """Guarda no cadastro a referência do ADC, para a telemetria converter igual à tela."""
+        devs = C.load_devices()
+        dev = C.find_device(devs, ieee)
+        if dev and dev.get("vref_mv") != cfg["vref_mv"]:
+            dev["vref_mv"] = cfg["vref_mv"]
+            C.save_devices(devs)
+        return self._publica(ieee, cfg)
+
+    # ---------- leitura ----------
+    def _ler(self, ieee: str) -> Dict[str, bytes]:
+        return {c: self._cmd(ieee, c, opcional=c in OPCIONAIS) for c in LEITURA}
+
+    @staticmethod
+    def _resumo(bruto: Dict[str, Optional[bytes]]) -> dict:
+        n = {c: int.from_bytes(v, "big") if v else None for c, v in bruto.items()}
+        hv = n["HV"] >> 8 if n["HV"] is not None else None
+        vref = VREF_AV.get(n["AV"], VREF_S2) if n["AV"] is not None else VREF_S2
+        return {
+            "pinos": {c: {"modo": modo_do_valor(c, n[c]), "valor": n[c]} for c in PINOS},
+            "pwm": {c: round((n[p["pwm"]] or 0) / 1023 * 100) for c, p in PINOS.items() if "pwm" in p},
+            "ir_ms": n["IR"], "ic": n["IC"], "vref_mv": vref,
+            "aceita_pwm": None if hv is None else hv in XBEE3,
+            "hardware": None if hv is None else ("XBee 3" if hv in XBEE3 else f"XBee anterior ao 3 (HV {hv:02X})"),
+            "dorme": bool(n["SM"]) if n["SM"] is not None else None,
+            "destino_ok": not n["DH"] and not n["DL"],
+        }
+
+    def ler(self, ieee: str) -> dict:
+        lock = self._exclusivo()
+        try:
+            return self._lido(ieee, self._resumo(self._ler(ieee)))
+        finally:
+            lock.release()
+
+    # ---------- escrita ----------
+    @staticmethod
+    def validar(pedido: dict) -> dict:
+        pinos = pedido.get("pinos")
+        if not isinstance(pinos, dict) or not pinos:
+            raise ErroNo("Nenhum pino informado.")
+        for c, modo in pinos.items():
+            if c not in PINOS or modo not in PINOS[c]["modos"]:
+                raise ErroNo(f"Modo inválido para o pino {c}.")
+        ir = pedido.get("ir_ms", 0)
+        if isinstance(ir, bool) or not isinstance(ir, int) or not (ir == 0 or 50 <= ir <= 65535):
+            raise ErroNo("Intervalo de leitura inválido: use 0 (desligado) ou de 50 a 65535 ms.")
+        return {"pinos": pinos, "ir_ms": ir, "gravar": bool(pedido.get("gravar"))}
+
+    @staticmethod
+    def plano(bruto: Dict[str, Optional[bytes]], pedido: dict) -> List[tuple]:
+        """Só o que muda em relação ao que está no nó: [(comando, parâmetro)]."""
+        def num(c):
+            return int.from_bytes(bruto.get(c) or b"", "big")
+
+        def larg(c):
+            return max(2, len(bruto.get(c) or b""))
+
+        passos = []
+        for c, modo in pedido["pinos"].items():
+            if modo_do_valor(c, num(c)) != modo:
+                if modo == PWM:                      # começa em 0 % para não acender no susto
+                    passos.append((PINOS[c]["pwm"], b"\x00\x00"))
+                passos.append((c, bytes([VALOR[modo]])))
+        digitais = {c: m for c, m in pedido["pinos"].items() if c in DIGITAIS}
+        ic = num("IC")
+        pr = num("PR")
+        pd = num("PD") if bruto.get("PD") is not None else None
+        for c, modo in digitais.items():
+            bit, prb = 1 << PINOS[c]["ic"], 1 << PINOS[c]["pr"]
+            if modo == ENTRADA:                      # botão: avisa ao mudar e liga o pull-up
+                ic, pr = ic | bit, pr | prb
+                pd = pd | prb if pd is not None else None
+            else:
+                ic &= ~bit
+        for c, v in (("PR", pr), ("PD", pd), ("IC", ic), ("IR", pedido["ir_ms"]), ("DH", 0), ("DL", 0)):
+            if v is not None and v != num(c):
+                passos.append((c, v.to_bytes(4 if c in ("DH", "DL") else larg(c), "big")))
+        return passos
+
+    def configurar(self, ieee: str, pedido: dict) -> dict:
+        pedido = self.validar(pedido)
+        lock = self._exclusivo()
+        try:
+            bruto = self._ler(ieee)
+            atual = self._resumo(bruto)
+            if atual["aceita_pwm"] is False and PWM in pedido["pinos"].values():
+                raise ErroNo(f"Este módulo ({atual['hardware']}) não tem saída PWM. Só o XBee 3 aceita. Nada foi alterado.")
+            passos = self.plano(bruto, pedido)
+            try:
+                for cmd, param in passos:            # sem aplicar: o nó só muda no AC, tudo de uma vez
+                    self._cmd(ieee, cmd, param, apply=False)
+                if passos:
+                    self._cmd(ieee, "AC")
+            except ErroNo as e:
+                raise ErroNo(f"{e} A configuração não foi concluída: leia o nó de novo antes de repetir.")
+            novo = self._ler(ieee)
+            cfg = self._lido(ieee, self._resumo(novo))
+            if self.plano(novo, pedido):
+                raise ErroNo("O nó respondeu, mas a leitura de conferência não bate com o pedido. Leia o nó de novo.")
+            if pedido["gravar"]:
+                try:
+                    self._cmd(ieee, "WR")
+                except ErroNo as e:
+                    raise ErroNo(f"A configuração está valendo, mas não ficou gravada na memória do nó. {e}")
+            return {"config": cfg, "comandos": [f"{c}={p.hex().upper()}" for c, p in passos], "gravado": pedido["gravar"]}
+        finally:
+            lock.release()
+
+    def _pino_no_modo(self, ieee: str, cmd: str, modo: str) -> None:
+        if cmd not in PINOS or modo not in PINOS[cmd]["modos"]:
+            raise ErroNo("Pino inválido.")
+        v = int.from_bytes(self._cmd(ieee, cmd), "big")
+        if modo_do_valor(cmd, v) != modo:
+            raise ErroNo(f"O pino {PINOS[cmd]['pino']} não está configurado para isso. Ajuste em Configurar XBee.")
+
+    def saida(self, ieee: str, cmd: str, ligar: bool) -> dict:
+        lock = self._exclusivo()
+        try:
+            self._pino_no_modo(ieee, cmd, SAIDA)
+            valor = 5 if ligar else 4
+            self._cmd(ieee, cmd, bytes([valor]))
+            cfg = self.configs.get(ieee)
+            if cfg:
+                cfg["pinos"][cmd] = {"modo": SAIDA, "valor": valor}
+                self._publica(ieee, cfg)
+            return {"ligado": ligar}
+        finally:
+            lock.release()
+
+    def pwm(self, ieee: str, cmd: str, pct) -> dict:
+        if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+            raise ErroNo("Use um valor de 0 a 100 %.")
+        lock = self._exclusivo()
+        try:
+            self._pino_no_modo(ieee, cmd, PWM)
+            self._cmd(ieee, PINOS[cmd]["pwm"], round(pct / 100 * 1023).to_bytes(2, "big"))
+            cfg = self.configs.get(ieee)
+            if cfg:
+                cfg["pwm"][cmd] = round(pct)
+                self._publica(ieee, cfg)
+            return {"pct": round(pct)}
+        finally:
+            lock.release()
+
+    def amostrar(self, ieee: str) -> dict:
+        """IS: pede uma leitura agora, sem esperar o intervalo."""
+        lock = self._exclusivo()
+        try:
+            v = self._cmd(ieee, "IS")
+        finally:
+            lock.release()
+        row = self.gw.bridge.nodes.get(ieee, {})
+        s = xb.decode_samples(v, xb.IoSample(ieee.upper(), int(row.get("endereco16", "fffe"), 16)))
+        self.gw._publish_sample(s)
+        return {"ok": True}

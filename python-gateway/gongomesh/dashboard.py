@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Callable, Dict, Optional
 
+from . import beesp
 from . import xbee_api as xb
 
 log = logging.getLogger("gongomesh.dashboard")
@@ -66,12 +67,13 @@ def hex_log(direction: str, raw: bytes) -> dict:
     else:
         color, label, tp = "#F89406", "Frame recebido", "2"
     return {"frame": f'<span style="color: {color};">[{now_str()}] #{label}: Hexa: [ {raw.hex().upper()} ]</span>',
-            "tpEvento": tp}
+            "tpEvento": tp, "hora": now_str(), "texto": raw.hex().upper()}
 
 
 def msg_log(text: str) -> dict:
     safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return {"frame": f'<span style="color: #2ecc71;">[{now_str()}] {safe}</span>', "tpEvento": "3"}
+    return {"frame": f'<span style="color: #2ecc71;">[{now_str()}] {safe}</span>', "tpEvento": "3",
+            "hora": now_str(), "texto": text}
 
 
 def node_row(ieee: str, nwk: int, name: str, parent: int = 0xFFFE, dtype: int = -1) -> dict:
@@ -103,6 +105,7 @@ class DashboardBridge:
         self.nodes: Dict[str, dict] = {}      # ieee(lower) -> linha da tabela
         self.samples: Dict[str, dict] = {}    # ieee(lower) -> último frame de amostra
         self._nd_lock = threading.Lock()
+        self.config = beesp.Configurador(gw)
 
     # ---------- do gateway para o navegador ----------
     def on_rx(self, fr: xb.Frame) -> None:
@@ -118,6 +121,10 @@ class DashboardBridge:
     def publish_sample(self, frame: dict) -> None:
         self.samples[frame["endereco64"]] = frame
         self.hub.emit("updateSamples", {"frame": frame})
+
+    def estado(self) -> dict:
+        """Tudo que a tela precisa ao abrir; depois ela se atualiza por /events."""
+        return {"nos": list(self.nodes.values()), "amostras": self.samples, "configs": self.config.configs}
 
     # ---------- do navegador para o gateway ----------
     def handle(self, event: str, data: Optional[dict]) -> dict:

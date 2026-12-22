@@ -36,8 +36,9 @@ DEFAULT_DEVICE = {
     "tipo": "temperature",   # temperature | button | sensor | actuator
     "token": "",             # sneo_dev_...
     "ativo": True,
-    "adc_temp": "AD2",       # canal ADC da temperatura (placa EngeBOT/BEESP: AD2)
-    "adc_hum": "AD3",        # canal ADC da umidade (placa EngeBOT/BEESP: AD3)
+    "adc_temp": "AD3",       # canal ADC da temperatura (BEESP MF V1.2: TMP36 no AD3)
+    "adc_hum": "",           # canal ADC da umidade ("" = sem sensor; a BEESP MF não traz um)
+    "vref_mv": 1200,         # referência do ADC; atualizada quando a tela lê o nó (XBee 3 usa 1250)
     "min_interval_s": 0,     # 0 = envia toda amostra recebida
 }
 
