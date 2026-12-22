@@ -233,13 +233,23 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .serial-atual small{display:block;font-size:12px;color:var(--mudo);overflow-wrap:anywhere}.serial-atual>.ic{color:var(--marca)}
 .splash{margin:auto;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;border:1px solid var(--borda);border-radius:16px;padding:32px;background:var(--card);color:var(--texto);box-shadow:0 24px 80px rgba(0,0,0,.6)}
 .splash::backdrop{background:rgba(0,0,0,.78)}
-.splash>img{display:block;width:210px;margin:0 auto 20px}
+.splash img{display:block;width:210px;margin:0 auto 20px}
 .splash h1{font-size:20px;font-weight:600;text-align:center}
-.splash>p{font-size:13px;color:var(--texto2);text-align:center;margin:6px 0 20px}
+.splash-lado>p{font-size:13px;color:var(--texto2);text-align:center;margin:6px 0 20px}
 .splash form{display:grid;gap:14px;grid-template-columns:3fr 2fr}
 .splash form .btn{grid-column:1/-1}.splash select{width:100%}.splash .btn{min-height:46px;font-size:14px}
 #splash-estado{font-size:13px;margin:16px 0}#splash-estado:empty{margin:0 0 12px}#splash-estado p{margin-bottom:10px}
-#splash-continuar{width:100%}.splash form.so-porta{grid-template-columns:1fr}.splash form [hidden]{display:none}#splash-estado .sub{color:var(--texto2)}#splash-estado .ficha~.btn{width:100%;margin-top:12px}#splash-estado .btn~.sub{margin:12px 0 0}
+#splash-continuar{width:100%}.splash form.so-porta{grid-template-columns:1fr}.splash form [hidden]{display:none}#splash-estado .sub{color:var(--texto2)}#splash-continuar{margin-top:14px}.splash-botoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.splash-botoes .btn{flex:1 1 200px}#splash-estado .splash-botoes~.sub{margin:12px 0 0}
+@media(min-width:900px){
+  .splash{width:min(1120px,calc(100vw - 48px));padding:28px 32px}
+  .splash[open]{display:grid;grid-template-columns:320px minmax(0,1fr);gap:32px;align-items:center}
+  .splash img{width:190px;margin-bottom:14px}#splash-estado,#splash-estado:empty{margin:0}
+  .splash .avisos{position:fixed}
+  .splash .ficha dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .splash .ficha dl>div{display:block;padding:9px 12px;border:1px solid var(--borda);border-radius:10px}
+  .splash .ficha dd{text-align:left;margin-top:2px;font-size:14px}.splash .ficha dd small{display:inline;margin-left:4px}
+  .splash .ficha{border:0;padding:0}.splash .ficha .ficha-rede{margin-bottom:12px}.splash .ficha-rede strong{font-size:18px}
+}
 .ficha{border:1px solid var(--borda);border-radius:12px;padding:12px 14px;font-size:13px}.ficha .ficha-rede{color:var(--texto2);margin:0 0 8px}.ficha-rede strong{display:block;font-size:15px;color:var(--texto)}
 .ficha dl{margin:0}.ficha dl>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--borda)}.ficha dt{color:var(--texto2)}.ficha dt code{color:var(--mudo);font-size:11px}.ficha dd{margin:0;text-align:right;color:var(--texto);font-weight:600;overflow-wrap:break-word}.ficha dd small{display:block;font-weight:400;color:var(--mudo)}
 
@@ -305,6 +315,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .usb-item{display:flex;flex-direction:column;gap:6px;min-width:0;padding:14px;border:1px solid var(--borda);border-radius:12px;font-size:13px}
 .usb-item h3{font-size:14px;font-weight:600}.usb-item small{color:var(--mudo);font-size:12px;overflow-wrap:anywhere}.usb-item p{color:var(--texto2)}.usb-item .usb-ok strong{color:var(--texto);font-size:14px}
 .usb-item .fim{margin-top:auto;padding-top:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-start}
+.usb-item .ficha{border:0;padding:0}.usb-item .ficha dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.usb-item .ficha dl>div{display:block;padding:8px 10px;border:1px solid var(--borda);border-radius:10px}.usb-item .ficha dd{text-align:left;margin-top:2px}.usb-item .ficha dd small{display:inline;margin-left:4px}
 .at-lido{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;min-height:26px;font-size:14px;overflow-wrap:anywhere}.at-lido code{color:var(--mudo);font-size:12px}
 .at-espera{color:var(--mudo);font-size:13px}
 .at-botoes{display:flex;gap:16px}.at-botoes .btn-texto{padding:2px 0;font-size:12px}

@@ -604,7 +604,7 @@
   function estadoUsb() {
     const p = XB.usb.item(campo('porta').value) || {}, q = p.xbee, s = S.serial.serial, coord = !naUsb(s.porta);
     const linha = coord ? `<p class="sub">O coordenador continua em ${esc(s.porta)}${s.conectada && responde() ? ', conectado' : ', mas não respondeu ainda'}.</p>` : '';
-    if (q) return `${XB.usb.ficha(q)}<button type="button" class="btn principal" data-usb-configurar="${esc(q.no)}">${ic('f1de')}Configurar este XBee</button>${XB.usb.botaoLer(q)}${linha}`;
+    if (q) return `${XB.usb.ficha(q)}<div class="splash-botoes"><button type="button" class="btn principal" data-usb-configurar="${esc(q.no)}">${ic('f1de')}Configurar este XBee</button>${XB.usb.botaoLer(q)}</div>${linha}`;
     if (p.fase === 'testando') return `<p>${ic('f2f1', 'gira')} ${esc(p.texto)}</p><p class="sub">Pode levar até 1 minuto.</p>`;
     if (p.texto) return `<p class="texto-erro">${esc(p.texto)}</p>${linha}`;
     return `<p>Este é um adaptador USB. O gateway descobre sozinho o baud rate e o modo do XBee encaixado nele, sem mudar nada no módulo.</p>${linha}`;

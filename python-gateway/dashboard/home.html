@@ -44,6 +44,7 @@
     </main>
   </div>
   <dialog class="splash" id="splash" aria-labelledby="splash-titulo">
+    <div class="splash-lado">
     <img src="painel/logo.png" alt="SiriNEO Things">
     <h1 id="splash-titulo">Conecte ao coordenador</h1>
     <p>O coordenador é o XBee encaixado na placa GongoMESH, em /dev/serial0. Para configurar um XBee em um adaptador USB, escolha a porta USB na lista.</p>
@@ -52,8 +53,9 @@
       <label class="campo">Baud rate<select name="baud"></select></label>
       <button class="btn">Conectar</button>
     </form>
-    <div id="splash-estado" role="status"></div>
     <button class="btn" id="splash-continuar"></button>
+    </div>
+    <div id="splash-estado" role="status"></div>
   </dialog>
   <div class="avisos" id="avisos" role="status" aria-live="polite"></div>
   <script src="assets/js/gauge.min.js"></script>
