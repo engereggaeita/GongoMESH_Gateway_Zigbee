@@ -355,7 +355,15 @@ window.telasXBee = function (G) {
     0x3e: 'conflito de PAN ID detectado', 0x3f: 'PAN ID trocado por conflito', 0x40: 'PAN ID do roteador trocado pelo coordenador', 0x42: 'o vigia da rede venceu', 0x80: 'erro da pilha Zigbee' };
   const ENTREGA = { 0: 'entregue', 1: 'o vizinho não confirmou', 2: 'canal ocupado', 0x15: 'endpoint inválido', 0x21: 'a rede não confirmou', 0x22: 'fora da rede', 0x23: 'endereçado a si mesmo', 0x24: 'endereço não encontrado',
     0x25: 'rota não encontrada', 0x26: 'nenhum vizinho repetiu a mensagem', 0x2c: 'sem memória livre', 0x32: 'sem memória livre', 0x74: 'dados grandes demais', 0x75: 'mensagem não retirada a tempo' };
-  const quem = (h) => { const id = h.toLowerCase(); return id === '000000000000ffff' ? 'todos os nós' : id === '0000000000000000' ? 'o coordenador' : (S.nos[id] && S.nos[id].ni) || h; };
+  const quem = (h) => { const id = h.toLowerCase(); return id === '000000000000ffff' ? 'todos os nós' : id === '0000000000000000' ? 'o coordenador' : (S.nos[id] && S.nos[id].ni) || S.nomes[id] || h; };
+  /** De qual dispositivo é o frame: quem mandou, ou para quem vai. Os comandos locais são do coordenador. */
+  function dono(h) {
+    const p = semEscape(h).slice(3, -1), t = p[0], coord = S.coordenador || 'Coordenador';
+    const em = { 0x10: 2, 0x17: 2, 0x97: 2, 0x90: 1, 0x92: 1, 0x95: 1 }[t];
+    if (em) { const q = quem(hexDe(p.slice(em, em + 8))); return q === 'o coordenador' ? coord : q === 'todos os nós' ? 'Todos os nós' : q; }
+    if (t === 0x8b) { const my = hexDe(p.slice(2, 4)).toLowerCase(), n = Object.values(S.nos).find((x) => x.my === my); return my === '0000' ? coord : n ? quem(n.endereco64.toUpperCase()) : my === 'fffd' ? 'Destino desconhecido' : 'Nó ' + my.toUpperCase(); }
+    return coord;
+  }
   const conteudo = (bs) => (bs.length && [...bs].every((b) => b >= 0x20 && b < 0x7f) ? `"${ascii(bs)}"` : hexDe(bs));
   function semEscape(h) {                      // no modo API 2, o que sai pela serial vem com 7D no meio
     const b = bytesDe(h);
@@ -398,7 +406,7 @@ window.telasXBee = function (G) {
   }
   const TIPOS = { 0x08: 'Comando AT local', 0x09: 'Comando AT local na fila', 0x10: 'Envio de dados', 0x17: 'Comando AT remoto', 0x88: 'Resposta de comando local', 0x8a: 'Aviso do módulo', 0x8b: 'Situação do envio', 0x90: 'Dados recebidos', 0x92: 'Amostra de pinos', 0x95: 'Identificação de nó', 0x97: 'Resposta de comando remoto' };
   function comoJson(f) {
-    const b = semEscape(f.hex), a = abrir(f.hex), p = b.slice(3, -1), o = { hora: f.hora, sentido: f.dir === '1' ? 'enviado' : 'recebido', resumo: a.frase, inicio: '7E', tamanho: (b[1] << 8) | b[2], tipo: '0x' + hexDe([p[0]]), tipo_nome: TIPOS[p[0]] || 'Outro' };
+    const b = semEscape(f.hex), a = abrir(f.hex), p = b.slice(3, -1), o = { hora: f.hora, sentido: f.dir === '1' ? 'enviado' : 'recebido', dispositivo: dono(f.hex), resumo: a.frase, inicio: '7E', tamanho: (b[1] << 8) | b[2], tipo: '0x' + hexDe([p[0]]), tipo_nome: TIPOS[p[0]] || 'Outro' };
     const chave = (n) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
     a.campos.slice(3, -1).forEach(([, n, v]) => { o[chave(n)] = n === 'Comando' ? ascii(v) : n === 'ID' || n === 'Tentativas' ? v[0] : hexDe(v); });
     if (o.status !== undefined) o.status_texto = p[0] === 0x8a ? MODEM[parseInt(o.status, 16)] || '' : STATUS_AT[parseInt(o.status, 16)] || '';
@@ -419,9 +427,11 @@ window.telasXBee = function (G) {
     const a = abrir(f.hex); return a.frase + '\n' + a.campos.map(([, n, v]) => `${n}: ${hexDe(v)}`).join('\n');
   }
   function detalhe(f, ver) {
+    const nome = `<strong class="dono">${esc(dono(f.hex))}</strong>`;
+    if (ver === 'hex') return `<pre>${nome}  ${esc(texto(f, ver))}</pre>`;
     if (ver !== 'partes') return `<pre>${esc(texto(f, ver))}</pre>`;
     const a = abrir(f.hex), j = comoJson(f), extra = j.pinos ? Object.entries({ ...j.pinos.digitais, ...j.pinos.analogicas }).map(([k, v]) => `<span><b>${k}</b> = ${v}</span>`).join('') : '';
-    return `<p>${esc(a.frase)}</p><div class="fr-linha">${blocos(a.campos)}</div>${extra ? `<div class="pinos-lidos">${extra}</div>` : ''}`;
+    return `<p>${nome}  ${esc(a.frase)}</p><div class="fr-linha">${blocos(a.campos)}</div>${extra ? `<div class="pinos-lidos">${extra}</div>` : ''}`;
   }
   const blocos = (campos) => campos.map(([k, n, bs]) => `<span class="fr c-${k}" title="${esc(n)}">${bs.length > 1 && bs.length <= 2 && k === 'cmd' && n === 'Comando' ? esc(ascii(bs)) : esc(hexDe(bs))}<small>${esc(n)}</small></span>`).join('');
   function comoTexto(f, fmt) {
@@ -433,10 +443,10 @@ window.telasXBee = function (G) {
   }
   const passa = (f) => !(F.semAmostras && f.dir === '2' && bytesDe(f.hex)[3] === 0x92);
   function itemFrame(f) {
-    const fmt = F.fmt[f.dir];
-    if (fmt !== 'explicado') return `<div class="quadro"><time>${f.hora}</time><span class="mono">${esc(comoTexto(f, fmt))}</span></div>`;
+    const fmt = F.fmt[f.dir], nome = `<strong class="dono">${esc(dono(f.hex))}</strong>`;
+    if (fmt !== 'explicado') return `<div class="quadro"><time>${f.hora}</time><span>${nome} <span class="mono">${esc(comoTexto(f, fmt))}</span></span></div>`;
     const a = abrir(f.hex);
-    return `<div class="quadro"><time>${f.hora}</time><div><p>${esc(a.frase)}</p><div class="fr-linha">${blocos(a.campos)}</div></div></div>`;
+    return `<div class="quadro"><time>${f.hora}</time><div><p>${nome} ${esc(a.frase)}</p><div class="fr-linha">${blocos(a.campos)}</div></div></div>`;
   }
   const janelaDe = (dir) => $('jan-' + dir);
   function encher(dir) {
@@ -559,7 +569,7 @@ window.telasXBee = function (G) {
     else if (d.console === 'limpar') { F.frames = []; encher('1'); encher('2'); }
     else if (d.console === 'salvar') {
       if (!F.frames.length) return avisar('Ainda não há frames para salvar.');
-      baixar('console-gongomesh.txt', F.frames.filter(passa).map((f) => `[${f.hora}] ${f.dir === '1' ? 'Enviado ' : 'Recebido'} ${comoTexto(f, 'hex')}  | ${abrir(f.hex).frase}`).join('\r\n') + '\r\n');
+      baixar('console-gongomesh.txt', F.frames.filter(passa).map((f) => `[${f.hora}] ${f.dir === '1' ? 'Enviado ' : 'Recebido'} ${dono(f.hex)}: ${comoTexto(f, 'hex')}  | ${abrir(f.hex).frase}`).join('\r\n') + '\r\n');
     }
   });
   pg.addEventListener('submit', (e) => { const t = e.target.dataset.monta; if (t) { e.preventDefault(); enviar(t); } });
@@ -598,12 +608,14 @@ window.telasXBee = function (G) {
 
   return {
     chegou, usb: { ver: vigiarUsb, ficha, botaoLer, ler: lerFicha, procurar: (porta) => usbPedir('testar', porta), item: (porta) => X.usb.find((p) => p.porta === porta) },
-    abrirNo, detalhe, texto, hexEspacado,
+    abrirNo, detalhe, texto, hexEspacado, dono,
     telas: {
       xbee: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaXBee, ouve: [], pronto: () => { mostrarUsb(); atualizar(); }, aoAbrir: async () => { vigiarUsb(); if (await catalogo()) { redesenhar(); lerSeFaltar(); } } },
       console: { nome: 'Console', grupo: 'Configuração', icone: 'f120', html: telaConsole, ouve: [], pronto: () => { conferir(); encher('1'); encher('2'); }, aoAbrir: async () => { if (!X.grupos && await catalogo() && G.tela() === 'console') G.desenhar(); } },
     },
-    nos() {                                    // nós novos entram nas listas sem apagar o que está sendo digitado
+    nos() {
+      if (!F.pausa) { encher('1'); encher('2'); }        // o nome recém-descoberto vale para os frames já listados
+      // nós novos entram nas listas sem apagar o que está sendo digitado
       const s = pg.querySelector('[data-at-no]'); if (s && document.activeElement !== s) s.innerHTML = opcoesNos(X.no);
       const b = pg.querySelector('.barra [data-acao=pesquisar]'); if ((s || G.tela() === 'console') && b && !S.pesquisando && b.disabled) G.desenhar();
     },

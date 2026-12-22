@@ -11,7 +11,7 @@
   const hora = (ts) => new Date(ts).toLocaleTimeString('pt-BR');
   const br = (n, casas) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
-  const S = { nos: {}, sinais: {}, amostras: {}, configs: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
+  const S = { nos: {}, nomes: {}, sinais: {}, amostras: {}, configs: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
     no: lembrar('gm-no') || '', vista: lembrar('gm-vista') || 'gauges', canais: JSON.parse(lembrar('gm-canais') || '{}'), lendo: {}, pesquisando: false, coordenador: '', form: null };
   const MODOS = { desligado: 'Desligado', saida: 'Saída digital', entrada: 'Entrada digital', analogico: 'Leitura analógica', pwm: 'Saída PWM', outro: 'Função de fábrica' };
   const DIGITAIS = () => Object.keys(S.pinos).filter((c) => S.pinos[c].rele);
@@ -466,7 +466,7 @@
     f.elements[!ieee ? 'ieee' : n && n.ni ? 'token' : 'nome'].focus({ preventScroll: true });
   }
   function atualizarAdmin(novo) {
-    if (novo) { S.adm = novo; S.cadastrados = novo.dispositivos.map((d) => d.ieee.toLowerCase()); }
+    if (novo) { S.adm = novo; S.cadastrados = novo.dispositivos.map((d) => d.ieee.toLowerCase()); S.nomes = Object.fromEntries(novo.dispositivos.map((d) => [d.ieee.toLowerCase(), d.nome])); }
     if (atual === 'admin' && S.adm && !$('adm')) $('pagina').innerHTML = telaAdmin();
     if (!$('adm')) return;
     $('pagina').querySelectorAll('[data-adm]').forEach((el) => {
@@ -585,7 +585,7 @@
     setTimeout(() => { const t = redesenharAoSoltar; redesenharAoSoltar = ''; if (t && !apertado) mudou(t); });
   }));
   function mudou(tipo) {
-    if (tipo === 'nos') { XB.nos(); if (atual === 'dispositivos') { clearTimeout(medirDepois); medirDepois = setTimeout(medirSinais, 1500); } }
+    if (tipo === 'nos') { XB.nos(); nomearLinhas(); if (atual === 'dispositivos') { clearTimeout(medirDepois); medirDepois = setTimeout(medirSinais, 1500); } }
     if (apertado) { redesenharAoSoltar = tipo; return; }         // trocar o botão no meio do clique faria o clique se perder
     const el = document.activeElement;
     // não troca a tela debaixo de quem está com uma lista aberta ou arrastando o controle
@@ -756,18 +756,23 @@
     document.querySelectorAll('[data-ver]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.ver === T.ver));
     const f = T.linha && T.linha.frame; $('btn-copiar').hidden = !f; $('btn-seguir').hidden = !T.fixo;
     if (!$('terminal').classList.contains('aberto')) return;
-    $('terminal-qual').textContent = f ? `${f.dir === '1' ? 'Enviado' : 'Recebido'} às ${f.hora.split(' ').pop()}${T.fixo ? '' : ', o mais recente'}` : '';
+    $('terminal-qual').textContent = f ? `${f.dir === '1' ? 'Enviado para' : 'Recebido de'} ${XB.dono(f.hex)} às ${f.hora.split(' ').pop()}${T.fixo ? '' : ', o mais recente'}` : '';
     $('terminal-detalhe').innerHTML = f ? XB.detalhe(f, T.ver) : '<p class="sub">Quando um frame chegar, ele aparece aqui.</p>';
+  }
+  function nomearLinhas() {                   // um nó acabou de dizer o nome: vale também para o que já está na lista
+    [...$('terminal-linhas').children].forEach((p) => { if (p.frame) { const n = XB.dono(p.frame.hex), b = p.querySelector('.dono'); if (b.textContent !== n) b.textContent = b.title = n; } });
+    detalhe();
   }
   function linha(d) {
     XB.chegou(d);
     const rot = { 1: 'Enviado', 2: 'Recebido' }[d.tpEvento], el = $('terminal-linhas'), txt = `[${d.hora}] ${rot ? rot + ': ' : ''}${rot ? XB.hexEspacado(d.texto) : d.texto}`;
     const p = document.createElement('div'); p.className = 't' + d.tpEvento; p.textContent = txt;
-    if (rot) { p.frame = { dir: d.tpEvento, hora: d.hora, hex: d.texto }; p.setAttribute('role', 'option'); if (!T.fixo) verFrame(p); }
+    const dono = rot ? XB.dono(d.texto) : '';
+    if (rot) { p.insertAdjacentHTML('afterbegin', `<b class="dono" title="${esc(dono)}">${esc(dono)}</b> `); p.frame = { dir: d.tpEvento, hora: d.hora, hex: d.texto }; p.setAttribute('role', 'option'); if (!T.fixo) verFrame(p); }
     const fim = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
     el.append(p); while (el.childElementCount > 400) el.firstChild.remove();
     if (fim || !T.fixo) el.scrollTop = el.scrollHeight;
-    $('terminal-ultima').textContent = txt;
+    $('terminal-ultima').textContent = (dono ? dono + ' ' : '') + txt;
     if (d.tpEvento === '3' && /^(Pesquisa concluída|Erro na pesquisa)/.test(d.texto)) { S.pesquisando = false; mudou('nos'); }
   }
   function status(s) {
@@ -862,7 +867,7 @@
   };
   async function carregar() {
     const r = await (await pedir('/api/painel')).json();
-    S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.configs = r.configs; S.coordenador = r.coordenador; S.pan = r.pan_id;
+    S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.nomes = r.nomes || {}; S.configs = r.configs; S.coordenador = r.coordenador; S.pan = r.pan_id;
     S.nos = Object.fromEntries(r.nos.map((n) => [n.endereco64, n]));
     Object.values(r.amostras).forEach((f) => { if (!S.amostras[f.endereco64] || S.amostras[f.endereco64].ts !== f.ts) amostra(f); });
     if (!S.nos[S.no]) S.no = Object.keys(S.nos).length === 1 ? Object.keys(S.nos)[0] : S.no;

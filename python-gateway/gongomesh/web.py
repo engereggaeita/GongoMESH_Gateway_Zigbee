@@ -328,8 +328,8 @@ class Handler(BaseHTTPRequestHandler):
             devs = [{**d, "token": mask(d["token"])} for d in C.load_devices()]
             return self._send(200, json.dumps(devs, ensure_ascii=False), "application/json")
         if u.path == "/api/painel":
-            cadastrados = [d["ieee"].lower() for d in C.load_devices()]
-            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": cadastrados,
+            nomes = {d["ieee"].lower(): d["nome"] for d in C.load_devices()}
+            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": list(nomes), "nomes": nomes,
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
                                     "demo": gw.demo, "login": self.acesso.exigido(), "status": situacao(gw)})
         if u.path == "/api/at":
