@@ -10,7 +10,7 @@ import logging
 import os
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from . import config as C
 from . import sensors
@@ -44,6 +44,12 @@ DIGITAIS = [c for c, p in PINOS.items() if "ic" in p]
 CAMPO_ANALOGICO = {"D2": "luminosity_pct", "D1": "pot1_pct", "D0": "pot2_pct"}      # a temperatura sai em sensors.py
 CAMPO_RELE = {"P1": "relay1", "P0": "relay2", "D7": "relay3", "D4": "relay4"}       # HK1 a HK4
 CAMPO_BOTAO = {"P1": "button1", "P0": "button2", "D4": "button3", "D7": "button4"}  # PB-1 a PB-4
+CAMPO_PWM = {"P0": "pwm0_pct", "P1": "pwm1_pct"}
+CAMPO_MODO = {"P1": "io1_modo", "P0": "io2_modo", "D7": "io3_modo", "D4": "io4_modo"}
+# LED RGB: dois pinos fora do soquete compartilhado, só saída. O azul não tem pino no XBee
+RGB = {"D8": {"dio": "DIO8", "campo": "rgb_r"}, "P2": {"dio": "DIO12", "campo": "rgb_g"}}
+# saídas que a plataforma aciona -> comando AT do pino
+SAIDAS_NUVEM = {**{v: k for k, v in CAMPO_RELE.items()}, **{p["campo"]: c for c, p in RGB.items()}, "pwm0": "P0", "pwm1": "P1"}
 VALOR = {DESLIGADO: 0, ANALOGICO: 2, PWM: 2, ENTRADA: 3, SAIDA: 4}
 
 STATUS = {1: "o nó recusou o comando", 2: "este módulo não tem esse comando", 3: "este módulo não aceita esse valor",
@@ -51,12 +57,20 @@ STATUS = {1: "o nó recusou o comando", 2: "este módulo não tem esse comando",
 XBEE3 = {0x41, 0x42, 0x43}
 VREF_AV = {0: 1250, 1: 2500, 2: 3300}   # comando AV (só XBee 3); AV=2 usa VDD, nominal 3,3 V
 VREF_S2 = 1200
-LEITURA = [*PINOS, "M0", "M1", "IR", "IC", "PR", "PD", "AV", "HV", "SM", "DH", "DL"]
-OPCIONAIS = {"M0", "M1", "PD", "AV", "HV", "SM"}   # nem todo módulo tem
+LEITURA = [*PINOS, *RGB, "M0", "M1", "IR", "IC", "PR", "PD", "AV", "HV", "SM", "DH", "DL"]
+OPCIONAIS = {*RGB, "M0", "M1", "PD", "AV", "HV", "SM"}   # nem todo módulo tem
 
 
 class ErroNo(Exception):
     """Falha com mensagem pronta para a tela."""
+
+
+class Recusado(Exception):
+    """Comando da plataforma que não foi executado: `motivo` é um dos nomes do contrato."""
+
+    def __init__(self, motivo: str, estado: Optional[int] = None):
+        super().__init__(motivo)
+        self.motivo, self.estado = motivo, estado
 
 
 def modo_do_valor(cmd: str, v: Optional[int]) -> str:
@@ -110,6 +124,21 @@ def telemetria(analog: Dict[str, int], digital: Dict[str, int], cfg: Optional[di
             out[CAMPO_RELE[c]] = int(v)
         elif v is not None and modo == ENTRADA:
             out[CAMPO_BOTAO[c]] = 1 - int(v)                  # o botão leva o pino a zero
+    return out
+
+
+def modos(cfg: Optional[dict]) -> dict:
+    """ioN_modo do contrato v1.2. Função de fábrica, ou pino ainda não lido, sai como desconhecido."""
+    m = {c: cfg["pinos"][c]["modo"] if cfg else None for c in CAMPO_MODO}
+    return {CAMPO_MODO[c]: v if v in (SAIDA, ENTRADA, PWM, DESLIGADO) else "desconhecido" for c, v in m.items()}
+
+
+def estados(digital: Dict[str, int], cfg: Optional[dict]) -> dict:
+    """PWM e RGB. O RGB vem na própria amostra, porque o XBee também amostra os pinos de saída."""
+    if not cfg:
+        return {}
+    out = {CAMPO_PWM[c]: v for c, v in cfg["pwm"].items() if cfg["pinos"][c]["modo"] == PWM}
+    out.update({p["campo"]: int(digital[p["dio"]]) for c, p in RGB.items() if p["dio"] in digital and cfg["rgb"][c] in (4, 5)})
     return out
 
 
@@ -174,7 +203,16 @@ class Configurador:
         cfg = self._resumo(bruto)
         self._brutos[ieee] = bruto
         self._guarda_ref(ieee, cfg["vref_mv"])
-        return self._publica(ieee, cfg)
+        self._publica(ieee, cfg)
+        self.gw.enviar_modos(ieee, modos(cfg))
+        return cfg
+
+    def _anota(self, ieee: str, valores: Dict[str, bytes]) -> None:
+        """Registros lidos ou gravados um a um: mantém a cópia em dia, se houver uma."""
+        bruto = self._brutos.get(ieee)
+        if bruto and any(bruto.get(c) != v for c, v in valores.items()):
+            bruto.update(valores)
+            self._publica(ieee, self._resumo(bruto))
 
     def gravados(self, ieee: str, valores: Dict[str, bytes]) -> None:
         """A tela Configurar XBee mudou o nó: atualiza a cópia sem precisar ler tudo de novo."""
@@ -211,6 +249,7 @@ class Configurador:
         return {
             "pinos": {c: {"modo": modo_do_valor(c, n[c]), "valor": n[c]} for c in PINOS},
             "pwm": {c: round((n[p["pwm"]] or 0) / 1023 * 100) for c, p in PINOS.items() if "pwm" in p},
+            "rgb": {c: n[c] for c in RGB},
             "ir_ms": n["IR"], "ic": n["IC"], "vref_mv": vref, "av": n["AV"],
             "aceita_pwm": None if hv is None else hv in XBEE3,
             "hardware": None if hv is None else ("XBee 3" if hv in XBEE3 else f"XBee anterior ao 3 (HV {hv:02X})"),
@@ -334,7 +373,7 @@ class Configurador:
                 cfg["pinos"][cmd] = {"modo": SAIDA, "valor": valor}
                 self._brutos[ieee][cmd] = bytes([valor])
                 self._publica(ieee, cfg)
-            self.gw.enviar_rele(ieee, CAMPO_RELE[cmd], ligar)
+            self.gw.enviar_estado(ieee, {CAMPO_RELE[cmd]: int(ligar), CAMPO_MODO[cmd]: SAIDA})
             return {"ligado": ligar}
         finally:
             lock.release()
@@ -345,14 +384,77 @@ class Configurador:
         lock = self._exclusivo()
         try:
             self._pino_no_modo(ieee, cmd, PWM)
-            self._cmd(ieee, PINOS[cmd]["pwm"], round(pct / 100 * 1023).to_bytes(2, "big"))
-            cfg = self.configs.get(ieee)
-            if cfg:
-                cfg["pwm"][cmd] = round(pct)
-                self._publica(ieee, cfg)
+            valor = round(pct / 100 * 1023).to_bytes(2, "big")
+            self._cmd(ieee, PINOS[cmd]["pwm"], valor)
+            self._anota(ieee, {PINOS[cmd]["pwm"]: valor})
+            self.gw.enviar_estado(ieee, {CAMPO_PWM[cmd]: round(pct), CAMPO_MODO[cmd]: PWM})
             return {"pct": round(pct)}
         finally:
             lock.release()
+
+    def acionar(self, ieee: str, saida: str, valor: int, vencido: Callable[[], bool] = lambda: False) -> Optional[int]:
+        """Comando da plataforma: confere o modo do pino, aciona e lê de volta. Devolve o estado lido (None = não deu para ler).
+
+        Uma retentativa no total, só quando o nó não responde. O prazo é conferido de novo logo antes de acionar.
+        """
+        cmd, eh_pwm = SAIDAS_NUVEM[saida], saida.startswith("pwm")
+        reg = PINOS[cmd]["pwm"] if eh_pwm else cmd            # registro que guarda o valor da saída
+        sobra = [1]
+
+        def at(c: str, param: bytes = b"") -> bytes:
+            while True:
+                try:
+                    r = self.gw.link.remote_at_wait(ieee, c, param, timeout=self.timeout)
+                except (ConnectionError, OSError):
+                    raise Recusado("erro_radio") from None
+                if r is not None and r.ok:
+                    return r.value
+                if r is not None and r.status != 4:           # o nó respondeu que não aceita
+                    raise Recusado("erro_radio")
+                if not sobra[0]:
+                    raise Recusado("timeout_radio" if r is None else "erro_radio")
+                sobra[0] -= 1
+
+        def no_prazo() -> None:
+            if vencido():
+                raise Recusado("expirado")
+
+        if not self.gw.link.connected:
+            raise Recusado("erro_radio")
+        if not self._lock.acquire(timeout=5):
+            raise Recusado("ocupado")
+        try:
+            no_prazo()
+            v = at(cmd)
+            self._anota(ieee, {cmd: v})
+            n = int.from_bytes(v, "big")
+            if cmd in PINOS:
+                modo = modo_do_valor(cmd, n)
+                if modo != (PWM if eh_pwm else SAIDA):
+                    self.gw.enviar_modos(ieee, {CAMPO_MODO[cmd]: modos({"pinos": {c: {"modo": modo} for c in CAMPO_MODO}})[CAMPO_MODO[cmd]]})
+                    raise Recusado("pino_em_outro_modo")
+            elif n not in (4, 5) or cmd == "D8" and any(at("SM")):
+                raise Recusado("pino_em_outro_modo")
+            no_prazo()
+            at(reg, round(valor / 100 * 1023).to_bytes(2, "big") if eh_pwm else bytes([5 if valor else 4]))
+            sobra[0] = 0                                      # já acionou: a conferência não insiste
+            try:
+                lido = at(reg)
+            except Recusado:
+                return None
+            self._anota(ieee, {reg: lido})
+            n = int.from_bytes(lido, "big")
+            estado = round(n / 1023 * 100) if eh_pwm else {4: 0, 5: 1}.get(n)
+            campos = {CAMPO_PWM[cmd] if eh_pwm else saida: estado}
+            if cmd in CAMPO_MODO:
+                campos[CAMPO_MODO[cmd]] = PWM if eh_pwm else SAIDA
+            if estado is not None:
+                self.gw.enviar_estado(ieee, campos)
+            if estado != valor:
+                raise Recusado("erro_radio", estado)
+            return estado
+        finally:
+            self._lock.release()
 
     def amostrar(self, ieee: str) -> dict:
         """IS: pede uma leitura agora, sem esperar o intervalo."""

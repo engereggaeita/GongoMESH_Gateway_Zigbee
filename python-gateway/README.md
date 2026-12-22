@@ -78,6 +78,15 @@ Um `POST` em JSON por amostra de cada nó cadastrado, com `token`, `gateway`, `z
 - Relé acionado pelo painel é enviado na hora, em um pacote só com ele. Mudança de botão não espera o intervalo mínimo do cadastro.
 - Para trocar nomes, em `config/gateway_config.json`: `"telemetria_campos": {"luminosity_pct": "luz", "pot2_pct": ""}`. Vazio deixa de enviar.
 
+## Comandos e campos novos (contrato v1.2 com a SiriNEO Things)
+Os dois vêm **desligados**, cada um com a sua chave. Ligue em Administração, Opções avançadas, **Comandos da SiriNEO Things**, só depois que a plataforma avisar.
+- **Receber comandos** (`comandos_ativo`): consulta `GET /api/gateway/comandos/pendentes` a cada `comandos_intervalo_s` (vale o maior entre este e o `intervalo_s` da resposta), com o token do gateway no cabeçalho. Aciona `relay1` a `relay4`, `rgb_r`, `rgb_g` (0/1) e `pwm0`, `pwm1` (0 a 100), um por vez, lê o pino de volta e confirma em `POST /api/gateway/comandos/<id>/confirmacao`. Código em `gongomesh/comandos_nuvem.py`.
+- Resultados e confirmações ficam em `data/comandos.db`: um id já resolvido não aciona de novo, só repete a confirmação. O comando é reconhecido por `id` + `criado_em`.
+- **Campos novos** (`telemetria_v11`: desligado, um nó de teste ou todos): `seq` (por nó, em disco), `ts_ms`, `origem`, `io1_modo` a `io4_modo`, `pwm0_pct`, `pwm1_pct`, `rgb_r`, `rgb_g`, debounce de 30 ms nos botões e, no heartbeat, `versao`, `intervalo_comandos_s` e `comandos_na_fila`.
+- Sem contador salvo, o `seq` começa pela hora em segundos, para não repetir um número já usado.
+- LED RGB: grave `D8` = 4 e `P2` = 4 em cada nó, com `SM` = 0, em Configurar XBee. O azul não tem pino no XBee.
+- `estado_lido` é o registro do pino no XBee. Não prova que o relé físico atuou.
+
 ## Testes
     python3 -m unittest discover -s tests -v
 

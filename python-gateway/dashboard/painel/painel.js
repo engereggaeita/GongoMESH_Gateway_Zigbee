@@ -337,6 +337,7 @@
   const LEITURAS = { temperature: ['Temperatura', ' °C'], humidity: ['Umidade', ' %'], luminosity_pct: ['Luz', ' %'], pot1_pct: ['Potenciômetro 1', ' %'], pot2_pct: ['Potenciômetro 2', ' %'], battery_pct: ['Bateria', ' %'], button: ['Botão', ''], texto: ['Texto', ''] };
   const pares = (l) => `<dl class="pares">${l.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   const texto = (n, rotulo, valor, extra) => `<label class="campo">${rotulo}<input type="text" name="${n}" value="${esc(valor)}" autocomplete="off" spellcheck="false" ${extra || ''}></label>`;
+  const escolha = (n, rotulo, valor, opcoes) => `<label class="campo">${rotulo}<select name="${n}">${opcoes.map(([v, t]) => `<option value="${esc(v)}" ${v === valor ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   const acao = (nome, icone, rotulo, cls) => `<button type="button" class="btn ${cls || ''}" data-admin="${nome}" ${S.admAcao ? 'disabled' : ''}>${S.admAcao === nome ? ic('f2f1', 'gira') + 'Aguarde…' : ic(icone) + rotulo}</button>`;
   const selo = (ok, sim, nao) => `<span class="selo ${ok ? 'ok' : 'ruim'}">${ok ? ic('f00c') + sim : nao}</span>`;
   const temToken = (a) => a.config.token !== '(vazio)';
@@ -366,6 +367,12 @@
       const x = a.status.serial, o = a.status.sirineo, u = a.status.uptime_s;
       return pares([['Gateway ligado há', `${Math.floor(u / 3600)} h ${Math.floor(u / 60) % 60} min`], ['Frames recebidos', br(x.frames_rx, 0)],
         ['Envios à SiriNEO', `${o.enviados_ok} aceitos, ${o.falhas} falhas, ${o.descartados} descartados, ${o.pendentes} na fila`]]);
+    },
+    comandos(a) {
+      const c = a.status.comandos;
+      if (!c.ativo) return `<p class="sub">Comandos desligados. ${temToken(a) ? 'Ligue só quando a SiriNEO Things avisar que os comandos estão prontos.' : 'Salve primeiro o token do gateway.'}</p>`;
+      const st = { consultando: 'Consultando', parado: 'Parado, tenta de novo a cada 5 minutos', tentando: 'Tentando de novo' }[c.situacao] || 'Começando';
+      return pares([['Busca de comandos', st], ['Comandos', `${c.executados} executados, ${c.recusados} não executados, ${c.na_fila} na fila`], ['Confirmações a entregar', c.confirmar]]) + (c.erro ? `<p class="texto-erro">Erro: ${esc(c.erro)}.</p>` : '');
     },
     manutencao: () => acao('info', 'f05a', 'Ler dados do XBee') + acao('enable_api', 'f120', 'Colocar em modo API (AP=1)'),
     resultado: () => S.admResultado || '',
@@ -399,6 +406,10 @@
             <div class="dois">${texto('gateway_id', 'Identificação do gateway', c.gateway_id, 'required')}${texto('channel', 'Canal Zigbee (só informativo)', c.channel, 'required')}</div>
             ${texto('sirineo_url', 'Endereço da SiriNEO Things', c.sirineo_url, 'required')}
             <div class="fim"><button class="btn">Salvar</button></div></form>
+          <form class="form" data-form="config" data-aviso="Configuração salva."><h3>Comandos da SiriNEO Things</h3><p class="sub">Permite acionar relés, PWM e LED RGB dos nós cadastrados pela plataforma.</p>
+            <div class="dois">${escolha('comandos_ativo', 'Receber comandos', c.comandos_ativo ? '1' : '0', [['0', 'Desligado'], ['1', 'Ligado']])}${texto('comandos_intervalo_s', 'Segundos entre as consultas', c.comandos_intervalo_s, 'required inputmode="numeric"')}</div>
+            ${escolha('telemetria_v11', 'Campos novos da telemetria', c.telemetria_v11 === true ? '1' : c.telemetria_v11 || '0', [['0', 'Desligado'], ...a.dispositivos.map((d) => [d.ieee, 'Só ' + d.nome]), ['1', 'Todos os nós']])}
+            <div class="fim"><button class="btn">Salvar</button></div><div data-adm="comandos"></div></form>
           <div class="form"><h3>Manutenção</h3><div class="fim" data-adm="manutencao"></div><div data-adm="resultado" role="status"></div><div data-adm="status"></div></div>
           <div class="form"><h3>Eventos</h3><div data-adm="eventos"></div></div>
         </div></details></div>`;

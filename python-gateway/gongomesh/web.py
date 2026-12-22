@@ -77,7 +77,7 @@ def dados_admin(gw) -> dict:
     """Tudo que a tela Administração mostra. Os tokens saem mascarados."""
     cfg = gw.cfg
     return {"status": gw.status(),
-            "config": {**{k: cfg[k] for k in CAMPOS}, "token": mask(cfg["token"])},
+            "config": {**{k: cfg[k] for k in (*CAMPOS, "comandos_ativo", "comandos_intervalo_s", "telemetria_v11")}, "token": mask(cfg["token"])},
             "dispositivos": [{"ieee": d["ieee"], "nome": d["nome"], "tipo": d["tipo"], "ativo": d["ativo"],
                               "leitura": gw.last_reading.get(d["ieee"], {})} for d in C.load_devices()],
             "descobertos": list(gw.discovered.values()), "eventos": list(gw.events)[:40]}
@@ -88,6 +88,18 @@ def salvar_config(gw, d: dict) -> None:
     for k in CAMPOS + ("token",):                  # campo vazio mantém o que já estava
         if str(d.get(k) or "").strip():
             cfg[k] = str(d[k]).strip()
+    if "comandos_ativo" in d:
+        cfg["comandos_ativo"] = str(d["comandos_ativo"]) == "1"
+    if "telemetria_v11" in d:                      # desligado, todos os nós ou o endereço de um nó de teste
+        v = str(d["telemetria_v11"])
+        cfg["telemetria_v11"] = v == "1" if v in ("", "0", "1") else C.normalize_ieee(v)
+    if str(d.get("comandos_intervalo_s") or "").strip():
+        try:
+            cfg["comandos_intervalo_s"] = int(str(d["comandos_intervalo_s"]))
+        except ValueError:
+            cfg["comandos_intervalo_s"] = 0
+        if not 1 <= cfg["comandos_intervalo_s"] <= 3600:
+            raise ValueError("O intervalo entre consultas deve ser um número inteiro de 1 a 3600 segundos.")
     provision.validate_name(cfg["nome_no"])
     provision.validate_pan(cfg["pan_id"])
     C.save_config(cfg)

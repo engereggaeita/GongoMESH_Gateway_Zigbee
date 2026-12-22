@@ -87,6 +87,10 @@ class NoSimulado:
                 dm |= bit
                 if v == 5 or (v == 3 and c not in self.pressionado):    # botão solto = 1 (pull-up)
                     dv |= bit
+        for c, bit in (("D8", 1 << 8), ("P2", 1 << 12)):
+            if self.val(c) in (3, 4, 5):
+                dm |= bit
+                dv |= bit if self.val(c) != 4 else 0
         vals, t = b"", time.time() - self.t0
         ref = {0: 1250, 1: 2500, 2: self.val("%V")}[self.val("AV")] if "AV" in self.r else 1200
         sinal = [mv / ref * 1023 for mv in (625 + 490 * math.sin(t / 9), 367 + 244 * math.sin(t / 14), 513 + 110 * math.sin(t / 6),

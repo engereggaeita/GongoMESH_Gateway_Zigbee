@@ -14,6 +14,9 @@ DEFAULT_CONFIG = {
     "gateway_id": "GongoMESH-GW-001",
     "token": "",                      # token do gateway (sneo_gw_...)
     "sirineo_url": "https://app-homo.sirineothings.io/api/telemetria",
+    "comandos_ativo": False,          # busca comandos na plataforma (rotas /api/gateway/*)
+    "comandos_intervalo_s": 1,        # segundos entre as consultas, mínimo 1
+    "telemetria_v11": False,          # campos novos do contrato (seq, ts_ms, origem, ioN_modo...): True = todos os nós, ou o endereço de um só
     "telemetria_campos": {},          # troca o nome de um campo enviado: {"luminosity_pct": "luz"}; "" deixa de enviar
     "http_timeout": 10,
     "serial_port": "/dev/serial0",

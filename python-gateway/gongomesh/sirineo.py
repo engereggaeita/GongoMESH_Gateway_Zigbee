@@ -38,18 +38,21 @@ class Outbox:
     """Fila store-and-forward: nada se perde se a internet cair ou o serviço reiniciar."""
 
     def __init__(self, db_path: str, url_getter: Callable[[], str], timeout_getter: Callable[[], float],
-                 max_items_getter: Callable[[], int] = lambda: 5000, poster=http_post):
+                 max_items_getter: Callable[[], int] = lambda: 5000, poster=http_post,
+                 seq_inicial: Callable[[], int] = lambda: int(time.time())):
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db_lock = threading.Lock()
         self._db.execute("""CREATE TABLE IF NOT EXISTS outbox(
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, payload TEXT,
             attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0, kind TEXT DEFAULT '')""")
+        self._db.execute("CREATE TABLE IF NOT EXISTS seq(no TEXT PRIMARY KEY, n INTEGER)")
         if "kind" not in {c[1] for c in self._db.execute("PRAGMA table_info(outbox)")}:  # banco da v2.1.0
             self._db.execute("ALTER TABLE outbox ADD COLUMN kind TEXT DEFAULT ''")
         self._db.commit()
         self._url, self._timeout, self._max = url_getter, timeout_getter, max_items_getter
         self._post = poster
+        self._seq_inicial = seq_inicial
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._offline_until = 0.0
@@ -63,9 +66,17 @@ class Outbox:
         self.last_ok_ts = 0.0
 
     # ---------- API ----------
-    def enqueue(self, payload: dict, kind: str = "") -> None:
-        """`kind` preenchido (ex.: "heartbeat"): só o mais recente desse tipo fica na fila."""
+    def enqueue(self, payload: dict, kind: str = "", no: str = "") -> None:
+        """`kind` preenchido (ex.: "heartbeat"): só o mais recente desse tipo fica na fila.
+
+        `no` preenchido: numera o envio com o contador `seq` desse nó, gravado junto com a mensagem. Sem contador salvo
+        (cartão trocado), começa pela hora em segundos: assim nunca repete um número que a plataforma já viu.
+        """
         with self._db_lock:
+            if no:
+                r = self._db.execute("SELECT n FROM seq WHERE no=?", (no,)).fetchone()
+                payload = {**payload, "seq": r[0] + 1 if r else self._seq_inicial()}
+                self._db.execute("INSERT OR REPLACE INTO seq VALUES(?,?)", (no, payload["seq"]))
             if kind:
                 self._db.execute("DELETE FROM outbox WHERE kind=?", (kind,))
             self._db.execute("INSERT INTO outbox(ts,payload,kind) VALUES(?,?,?)", (time.time(), json.dumps(payload), kind))
@@ -121,7 +132,7 @@ class Outbox:
                 if attempts < MAX_BLOCKING_ATTEMPTS:
                     held.add(token)
                 continue
-            if not kind and now - ts > LATE_S:
+            if not kind and "ts_ms" not in payload and now - ts > LATE_S:
                 payload["medido_em"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
             code, body = self._post(self._url(), payload, self._timeout())
             self.last_code = code

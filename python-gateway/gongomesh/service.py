@@ -7,16 +7,19 @@ import threading
 import time
 from typing import Optional
 
+from . import __version__
 from . import beesp
 from . import config as C
 from . import sensors
 from . import xbee_api as xb
+from .comandos_nuvem import Comandos, Relogio
 from .dashboard import DashboardBridge, node_row, sample_frame
 from .link import XBeeLink
 from .sirineo import Outbox
 from .usb import XBeesUsb
 
 log = logging.getLogger("gongomesh.service")
+DEBOUNCE_S = 0.03                  # um botão só muda depois de ficar este tempo parado no estado novo
 PLACA = "/dev/serial0"             # XBee encaixado na placa GongoMESH, nos pinos do Raspberry
 
 
@@ -32,6 +35,9 @@ class Gateway:
         self.discovered = {}                              # ieee -> info de nós não cadastrados
         self._last_sent_ts = {}
         self._botoes = {}                                 # ieee -> último estado enviado dos botões
+        self._debounce = {}                               # ieee -> mudança de botão esperando estabilizar
+        self._com_analogico = set()                       # nós que já mandaram leitura analógica
+        self.relogio = Relogio()
         self._lock = threading.Lock()
         self._serial_lock = threading.Lock()
         self.xbee: Optional[dict] = None                  # dados do XBee encaixado no gateway
@@ -39,6 +45,7 @@ class Gateway:
         self._hb_thread: Optional[threading.Thread] = None
         self.bridge = DashboardBridge(self)
         self.usb = XBeesUsb(self)                         # XBee em adaptador USB, ao lado do coordenador
+        self.nuvem = Comandos(self)                       # comandos vindos da SiriNEO Things
         self.link: XBeeLink = (link_factory or self._default_link)()
         self.outbox: Outbox = (outbox_factory or self._default_outbox)()
 
@@ -53,12 +60,14 @@ class Gateway:
         return Outbox(os.path.join(C.DATA_DIR, "outbox.db"),
                       url_getter=lambda: self.cfg["sirineo_url"],
                       timeout_getter=lambda: self.cfg["http_timeout"],
-                      max_items_getter=lambda: self.cfg["queue_max"])
+                      max_items_getter=lambda: self.cfg["queue_max"],
+                      seq_inicial=lambda: self.relogio.agora_ms() // 1000)
 
     # ---------- ciclo de vida ----------
     def start(self) -> None:
         self.link.start()
         self.outbox.start()
+        self.nuvem.start()
         self._hb_thread = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
         self._hb_thread.start()
         self.event("Gateway iniciado.")
@@ -79,7 +88,10 @@ class Gateway:
 
     def stop(self) -> None:
         self._stop.set()
+        self.nuvem.stop()
         self.link.stop()
+        for ieee in list(self._debounce):                 # não perde a última mudança de botão
+            self._estabilizar(ieee, forcar=True)
         self.usb.parar()
         self.outbox.stop()
 
@@ -185,6 +197,7 @@ class Gateway:
 
     def reload_config(self) -> None:
         self.cfg = C.load_config()
+        self.nuvem.acordar()
 
     def event(self, msg: str, level: str = "info") -> None:
         self.events.appendleft({"ts": time.strftime("%H:%M:%S"), "level": level, "msg": msg})
@@ -192,16 +205,17 @@ class Gateway:
 
     # ---------- tratamento de frames ----------
     def on_frame(self, fr: xb.Frame) -> None:
+        chegou = self.relogio.agora_ms()
         self.bridge.on_rx(fr)
         if fr.type == xb.IO_SAMPLE:
             s = xb.parse_io_sample(fr)
             if s:
                 self._publish_sample(s)
-                self._handle_values(s.ieee, sensors_raw=s.analog, digital=s.digital, nwk=s.nwk)
+                self._handle_values(s.ieee, sensors_raw=s.analog, digital=s.digital, nwk=s.nwk, ts_ms=chegou)
         elif fr.type == xb.RECEIVE_PACKET:
             p = xb.parse_receive_packet(fr)
             if p:
-                self._handle_values(p.ieee, text=p.data.decode(errors="ignore").strip(), nwk=p.nwk)
+                self._handle_values(p.ieee, text=p.data.decode(errors="ignore").strip(), nwk=p.nwk, ts_ms=chegou)
         elif fr.type == xb.NODE_IDENT:
             n = xb.parse_node_ident(fr)
             if n:
@@ -231,7 +245,7 @@ class Gateway:
             with self._lock:
                 self.discovered[ieee] = {"ieee": ieee, "nome": name, "nwk": f"{nwk:04X}", "visto": time.strftime("%H:%M:%S")}
 
-    def _handle_values(self, ieee, sensors_raw=None, digital=None, text=None, nwk=0) -> None:
+    def _handle_values(self, ieee, sensors_raw=None, digital=None, text=None, nwk=0, ts_ms=None) -> None:
         dev = C.find_device(C.load_devices(), ieee)
         if dev is None:
             self._seen(ieee, nwk=nwk)
@@ -253,6 +267,8 @@ class Gateway:
                                            (dev.get("adc_temp"), dev.get("adc_hum"))))
         if text:
             fields["texto"] = text
+        if self.v11(ieee):
+            return self._enviar_v11(dev, fields, sensors_raw, digital, ts_ms or self.relogio.agora_ms())
         now = time.time()
         with self._lock:
             self.last_reading[ieee] = {"nome": dev["nome"], "ts": time.strftime("%H:%M:%S"), **fields}
@@ -264,13 +280,114 @@ class Gateway:
             self._last_sent_ts[ieee] = now
             self._botoes.setdefault(ieee, {}).update(botoes)
         self.outbox.enqueue(self.build_payload(dev, fields))
+        self._evento_leitura(dev, fields)
+
+    def _evento_leitura(self, dev: dict, fields: dict) -> None:
         self.event(f"{dev['nome']}: " + ", ".join(f"{k}={v}" for k, v in fields.items() if k not in ("raw", "digital", "battery_v")))
 
-    def enviar_rele(self, ieee: str, campo: str, ligado: bool) -> None:
-        """Um relé acionado pela tela é avisado na hora: o nó só o mostraria na próxima amostra, se houver."""
+    # ---------- telemetria do contrato v1.2 ----------
+    def v11(self, ieee: str) -> bool:
+        """Este nó já envia os campos novos? A chave vale para todos (True) ou para um nó de teste (o endereço dele)."""
+        v = self.cfg.get("telemetria_v11")
+        return v is True or bool(v) and v == C.normalize_ieee(ieee)
+
+    def _enviar_v11(self, dev: dict, fields: dict, analog, digital, ts_ms: int) -> None:
+        """O 0x92 não diz se veio do tempo (IR) ou de uma mudança (IC): isso é deduzido dos botões e do que veio na amostra.
+
+        Enquanto um botão estabiliza, a amostra espera junto com ele. Assim nada sai com o estado velho do botão.
+        """
+        ieee, agora = dev["ieee"], time.monotonic()
+        cfg = self.bridge.config.configs.get(ieee.lower())
+        if analog is None:                                    # texto: não tem estado de botão para esperar
+            with self._lock:
+                self.last_reading[ieee] = {"nome": dev["nome"], "ts": time.strftime("%H:%M:%S"), **fields}
+            return self._publicar_v11(dev, fields, None, ts_ms)
+        fields.update(beesp.estados(digital or {}, cfg))
+        botoes = {k: fields.pop(k) for k in beesp.CAMPO_BOTAO.values() if k in fields}
+        with self._lock:
+            self.last_reading[ieee] = {"nome": dev["nome"], "ts": time.strftime("%H:%M:%S"), **fields, **botoes}
+            if analog:
+                self._com_analogico.add(ieee)
+            enviado = self._botoes.setdefault(ieee, {})
+            for k, v in botoes.items():
+                enviado.setdefault(k, v)                      # a primeira amostra é o ponto de partida
+            d = self._debounce.get(ieee)
+            novo = d["novo"] if d else {}
+            for k, v in botoes.items():
+                if v != novo.get(k, enviado[k]):
+                    if d is None:
+                        d = self._debounce[ieee] = {"dev": dev, "novo": novo, "prazo": {}, "ts": {}, "fields": {}, "analog": False}
+                        self._agendar(ieee, DEBOUNCE_S)
+                    novo[k], d["prazo"][k], d["ts"][k] = v, agora + DEBOUNCE_S, ts_ms
+            if d:
+                d["fields"].update(fields)
+                d["analog"] = d["analog"] or bool(analog)
+                return
+        por_mudanca = bool(botoes) and not analog and ieee in self._com_analogico
+        self._publicar_v11(dev, fields, "mudanca" if por_mudanca else "periodico", ts_ms)
+
+    def _agendar(self, ieee: str, espera: float) -> None:
+        t = threading.Timer(max(0.001, espera), self._estabilizar, (ieee,))
+        t.daemon = True
+        t.start()
+
+    def _estabilizar(self, ieee: str, forcar: bool = False) -> None:
+        with self._lock:
+            d = self._debounce.get(ieee)
+            if not d:
+                return
+            falta = max(d["prazo"].values()) - time.monotonic()
+            if falta > 0 and not forcar:
+                return self._agendar(ieee, falta)
+            del self._debounce[ieee]
+            enviado = self._botoes[ieee]
+            mudou = [k for k, v in d["novo"].items() if enviado.get(k) != v]
+            enviado.update(d["novo"])
+        if mudou:
+            self._publicar_v11(d["dev"], d["fields"], "mudanca", max(d["ts"][k] for k in mudou))
+        elif d["analog"]:                                     # foi só ruído, mas a amostra trazia outras leituras
+            self._publicar_v11(d["dev"], d["fields"], "periodico", max(d["ts"].values()))
+
+    def _publicar_v11(self, dev: dict, fields: dict, origem: Optional[str], ts_ms: int) -> None:
+        ieee, now = dev["ieee"], time.time()
+        cfg = self.bridge.config.configs.get(ieee.lower())
+        fields = dict(fields)
+        with self._lock:
+            if origem != "mudanca" and now - self._last_sent_ts.get(ieee, 0) < float(dev.get("min_interval_s", 0)):
+                return
+            self._last_sent_ts[ieee] = now
+            if origem:
+                entradas = {beesp.CAMPO_BOTAO[c] for c in beesp.DIGITAIS if cfg and cfg["pinos"][c]["modo"] == beesp.ENTRADA}
+                fields.update({k: v for k, v in self._botoes.get(ieee, {}).items() if k in entradas})
+        if origem:
+            modos = beesp.modos(cfg)
+            fields.update(modos if origem == "periodico" else {k: m for k, m in modos.items() if m == beesp.ENTRADA})
+        self._enfileirar(dev, fields, origem, ts_ms)
+        self._evento_leitura(dev, fields)
+
+    def _enfileirar(self, dev: dict, fields: dict, origem: Optional[str], ts_ms: Optional[int] = None) -> None:
+        p = self.build_payload(dev, fields)
+        if origem:
+            p["origem"] = origem
+        p["ts_ms"] = ts_ms or self.relogio.agora_ms()
+        self.outbox.enqueue(p, no=dev["ieee"])
+
+    def enviar_estado(self, ieee: str, campos: dict) -> None:
+        """Estado de uma saída logo depois de acionada, pelo painel ou pela plataforma."""
         dev = C.find_device(C.load_devices(), ieee)
-        if dev and dev["ativo"]:
-            self.outbox.enqueue(self.build_payload(dev, {campo: int(ligado)}))
+        if not dev or not dev["ativo"]:
+            return
+        if self.v11(ieee):
+            return self._enfileirar(dev, campos, "comando")
+        reles = {k: v for k, v in campos.items() if k in beesp.CAMPO_RELE.values()}      # formato anterior: só os relés
+        if reles:
+            self.outbox.enqueue(self.build_payload(dev, reles))
+
+    def enviar_modos(self, ieee: str, modos: dict) -> None:
+        """O modo dos pinos acabou de ser lido do nó."""
+        dev = C.find_device(C.load_devices(), ieee)
+        if self.v11(ieee) and dev and dev["ativo"]:
+            self._enfileirar(dev, modos, "modo")
 
     def build_payload(self, dev: dict, fields: dict) -> dict:
         p = {
@@ -296,11 +413,16 @@ class Gateway:
         token = self.cfg.get("token")
         if not token or token.startswith("COLE_AQUI"):  # vazio ou texto do arquivo de exemplo
             return
+        extra = {}
+        if self.cfg.get("telemetria_v11"):
+            extra = {"versao": __version__, "comandos_na_fila": self.nuvem.na_fila()}
+            if self.nuvem.ativo():
+                extra["intervalo_comandos_s"] = int(self.nuvem.intervalo())
         self.outbox.enqueue({
             "token": self.cfg["token"], "gateway": self.cfg["gateway_id"],
             "nome": self.cfg["nome_no"], "pan_id": self.cfg["pan_id"],
             "origem": "heartbeat", "uptime_s": int(time.time() - self.started),
-            "fila_pendente": self.outbox.pending(),
+            "fila_pendente": self.outbox.pending(), **extra,
         }, kind="heartbeat")
 
     # ---------- estado para o painel ----------
@@ -313,4 +435,5 @@ class Gateway:
             "sirineo": {"pendentes": self.outbox.pending(), "enviados_ok": self.outbox.sent_ok,
                         "falhas": self.outbox.sent_fail, "descartados": self.outbox.dropped,
                         "ultimo_http": self.outbox.last_code, "erro": self.outbox.last_error},
+            "comandos": self.nuvem.status(),
         }
