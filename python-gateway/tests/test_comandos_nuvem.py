@@ -139,6 +139,8 @@ class ComandosTests(Base):
         self.p.comando(2, "pwm0", 40)
         self.p.comando(3, "rgb_r", 1)
         self.p.comando(4, "rgb_g", 1)
+        with mock.patch.object(self.gw.outbox, "enqueue"):
+            self.gw.bridge.config.ler(A.lower())
         self.ligar()
         for cid, v in ((1, 1), (2, 40), (3, 1), (4, 1)):
             self.confirma(cid, True, v, None)
@@ -146,9 +148,69 @@ class ComandosTests(Base):
         self.assertEqual([c for c, _ in self.escritas], ["P1", "M0", "D8", "P2"])            # na ordem
         self.assertEqual({a for *_, a in self.p.confirmados} | {a for *_, a in self.p.pedidos}, {"Bearer " + TOKEN})
         self.assertTrue(espera(lambda: len(self.p.telemetria) >= 4))
-        t = [{k: v for k, v in x.items() if k not in ("token", "gateway", "zigbee_ieee", "nome", "pan_id", "ts_ms", "seq")} for x in self.p.telemetria]
-        self.assertEqual(t, [{"relay1": 1, "io1_modo": "saida", "origem": "comando"}, {"pwm0_pct": 40, "io2_modo": "pwm", "origem": "comando"},
-                             {"rgb_r": 1, "origem": "comando"}, {"rgb_g": 1, "origem": "comando"}])
+        t = [{k: x.get(k) for k in ("origem", "relay1", "pwm0_pct", "rgb_r", "rgb_g")} for x in self.p.telemetria]
+        self.assertEqual(t, [{"origem": "comando", "relay1": 1, "pwm0_pct": p, "rgb_r": r, "rgb_g": g} for p, r, g in ((0, 0, 0), (40, 0, 0), (40, 1, 0), (40, 1, 1))])
+
+    def test_depois_de_acionar_vao_todas_as_saidas(self):
+        cfg, no = self.gw.bridge.config, A.lower()
+        self.no.r.update({"D7": b"\x04", "P2": b"\x05"})
+        cfg.ler(no)
+        env = []
+        self.gw.outbox.enqueue = lambda p, no="": env.append(p)
+        todas = {"relay1": 1, "relay3": 0, "pwm0_pct": 0, "rgb_r": 0, "rgb_g": 1}
+
+        def ultimo():
+            self.assertEqual((env[-1]["origem"], env[-1]["io4_modo"]), ("comando", "entrada"))
+            self.assertFalse([k for k in env[-1] if k.startswith(("button", "relay2", "relay4", "pwm1", "temp"))])
+            return {k: env[-1].get(k) for k in todas}
+        cfg.saida(no, "P1", True)                              # pelo painel
+        self.assertEqual(ultimo(), todas)
+        cfg.pwm(no, "P0", 25)
+        self.assertEqual(ultimo(), {**todas, "pwm0_pct": 25})
+        cfg.acionar(no, "rgb_r", 1)                            # pela plataforma
+        self.assertEqual(ultimo(), {**todas, "pwm0_pct": 25, "rgb_r": 1})
+        self.gw.bridge.at.gravar(no, {"P2": "4"}, False)       # pela tela Configurar XBee
+        self.assertEqual(ultimo(), {**todas, "pwm0_pct": 25, "rgb_r": 1, "rgb_g": 0})
+        self.gw.cfg["telemetria_v11"] = False                  # formato anterior: todos os relés, sem os campos novos
+        self.gw.outbox.enqueue = env.append
+        cfg.acionar(no, "relay3", 1)
+        self.assertEqual({k: v for k, v in env[-1].items() if k not in ("token", "gateway", "zigbee_ieee", "nome", "pan_id")}, {"relay1": 1, "relay3": 1})
+
+    def test_no_nunca_lido_manda_o_resto_em_seguida(self):
+        env = []
+        self.gw.outbox.enqueue = lambda p, no="": env.append(p)
+        self.gw.bridge.config.saida(A.lower(), "P1", True)
+        self.assertEqual((env[0]["relay1"], "rgb_r" in env[0]), (1, False))
+        self.assertTrue(espera(lambda: env[-1].get("rgb_r") == 0 and env[-1]["relay1"] == 1))
+
+    def test_sem_is_vai_ao_menos_o_que_mudou(self):
+        self.gw.bridge.config.ler(A.lower())
+        env, real = [], self.gw.link.remote_at_wait
+        self.gw.outbox.enqueue = lambda p, no="": env.append(p)
+        with mock.patch.object(self.gw.link, "remote_at_wait", side_effect=lambda i, c, *a, **k: None if c == "IS" else real(i, c, *a, **k)):
+            self.assertEqual(self.gw.bridge.config.acionar(A.lower(), "relay1", 1), 1)
+        self.assertEqual((env[-1]["relay1"], "rgb_r" in env[-1]), (1, False))
+
+    def test_erro_de_dns_aparece_e_fica_guardado(self):
+        import socket
+        o, n = self.gw.outbox, self.gw.nuvem
+        texto = "não foi possível resolver 127.0.0.1"
+        o.enqueue({"token": "x"})
+        cli = comandos_nuvem.Cliente(self.gw)
+        with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror(-3, "Temporary failure in name resolution")):
+            o.flush_once()
+            n.buscar(cli)
+        s = self.gw.status()
+        self.assertIn(texto, s["sirineo"]["erro"])
+        self.assertIn(texto, s["comandos"]["erro"])
+        o._offline_until = 0
+        o.flush_once()
+        n.buscar(cli)
+        s = self.gw.status()
+        self.assertEqual((s["sirineo"]["erro"], s["comandos"]["erro"]), ("", ""))
+        self.assertIn(texto, s["sirineo"]["falha"][1])
+        self.assertIn(texto, s["comandos"]["falha"][1])
+        cli.fechar()
 
     def test_todo_percentual_volta_igual(self):
         for pct in range(101):

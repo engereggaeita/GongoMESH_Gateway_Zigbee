@@ -78,6 +78,12 @@ td{padding:10px 12px;border-bottom:1px solid var(--borda);vertical-align:middle}
 tr:last-child td{border-bottom:0}
 code,.mono{font-family:Consolas,"Courier New",monospace}
 .num{font-variant-numeric:tabular-nums}
+.endereco{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}.endereco .btn{min-height:30px;padding:0 10px;font-size:12px;min-width:92px}
+.sinal{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}.sinal small{display:block;color:var(--mudo)}.sinal small:empty{display:none}.sinal.vago{color:var(--mudo)}.sinal.velho{opacity:.65}
+.barras{display:inline-flex;align-items:flex-end;gap:2px;height:16px}.barras i{width:4px;border-radius:1px;background:var(--borda)}.barras i:nth-child(1){height:5px}.barras i:nth-child(2){height:8px}.barras i:nth-child(3){height:12px}.barras i:nth-child(4){height:16px}
+.sinal{--f:var(--ativo)}.sinal.f2{--f:var(--ouro)}.sinal.f1{--f:var(--erro)}.f1 .barras i:nth-child(-n+1),.f2 .barras i:nth-child(-n+2),.f3 .barras i:nth-child(-n+3),.f4 .barras i{background:var(--f)}
+@media(max-width:1400px){.dispositivos th,.dispositivos td{padding-left:8px;padding-right:8px}.dispositivos .endereco{gap:6px}.dispositivos .btn{padding:0 8px;font-size:12px}.dispositivos .endereco .btn{min-width:84px}}
+.rodape-tabela{font-size:12px;color:var(--mudo);margin-top:14px}.so-copia{position:fixed;top:0;left:0;opacity:0}
 .selo{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;border:1px solid var(--borda);color:var(--texto2);white-space:nowrap}
 .selo.ok{background:rgba(67,160,71,.16);border-color:transparent;color:var(--ativo)}
 

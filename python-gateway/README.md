@@ -44,6 +44,10 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 - Ver as telas sem XBee: `python3 gongomesh_gateway.py --demo` (nós simulados, nada vai para a SiriNEO).
 - A tela anterior continua em `/home-classico.html`.
 
+## Tela Dispositivos
+- **Sinal:** o gateway lê `DB` em cada nó, um por vez, a cada minuto e só com a tela aberta. Pelo manual da Digi, o valor é só do último salto. Faixas usadas (escolha nossa): forte até -65 dBm, bom até -80, fraco até -90 e, abaixo disso, muito fraco.
+- **Copiar:** copia o endereço de 64 bits para cadastrar o nó na plataforma.
+
 ## Reiniciar pelo painel
 - Botão **Reiniciar**, no pé do menu. **Aplicação do gateway** fecha e abre o programa, já com os arquivos atuais da pasta, e a página recarrega sozinha. O login continua valendo.
 - **Só o rádio do coordenador** envia `FR` ao XBee do gateway. O que não foi gravado com `WR` se perde.
@@ -79,11 +83,13 @@ Um `POST` em JSON por amostra de cada nó cadastrado, com `token`, `gateway`, `z
 - Para trocar nomes, em `config/gateway_config.json`: `"telemetria_campos": {"luminosity_pct": "luz", "pot2_pct": ""}`. Vazio deixa de enviar.
 
 ## Comandos e campos novos (contrato v1.2 com a SiriNEO Things)
-Os dois vêm **desligados**, cada um com a sua chave. Ligue em Administração, Opções avançadas, **Comandos da SiriNEO Things**, só depois que a plataforma avisar.
+Os dois vêm **desligados**, cada um com a sua chave. Ligue em Administração, Opções avançadas, **Comandos da SiriNEO Things**.
 - **Receber comandos** (`comandos_ativo`): consulta `GET /api/gateway/comandos/pendentes` a cada `comandos_intervalo_s` (vale o maior entre este e o `intervalo_s` da resposta), com o token do gateway no cabeçalho. Aciona `relay1` a `relay4`, `rgb_r`, `rgb_g` (0/1) e `pwm0`, `pwm1` (0 a 100), um por vez, lê o pino de volta e confirma em `POST /api/gateway/comandos/<id>/confirmacao`. Código em `gongomesh/comandos_nuvem.py`.
 - Resultados e confirmações ficam em `data/comandos.db`: um id já resolvido não aciona de novo, só repete a confirmação. O comando é reconhecido por `id` + `criado_em`.
 - **Campos novos** (`telemetria_v11`: desligado, um nó de teste ou todos): `seq` (por nó, em disco), `ts_ms`, `origem`, `io1_modo` a `io4_modo`, `pwm0_pct`, `pwm1_pct`, `rgb_r`, `rgb_g`, debounce de 30 ms nos botões e, no heartbeat, `versao`, `intervalo_comandos_s` e `comandos_na_fila`.
 - Sem contador salvo, o `seq` começa pela hora em segundos, para não repetir um número já usado.
+- Depois de qualquer acionamento, pelo painel ou pela plataforma, o gateway lê todos os pinos do nó com um `IS` e envia todas as saídas, com `origem` "comando". Com os campos novos desligados vão só os relés. Frames montados à mão no Console não disparam esse envio.
+- A Administração mostra o erro atual e a última falha de envio e de consulta, com a hora (por exemplo, quando o DNS não responde).
 - LED RGB: grave `D8` = 4 e `P2` = 4 em cada nó, com `SM` = 0, em Configurar XBee. O azul não tem pino no XBee.
 - `estado_lido` é o registro do pino no XBee. Não prova que o relé físico atuou.
 

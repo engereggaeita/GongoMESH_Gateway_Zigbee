@@ -264,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                 res = cfg.saida(ieee, d.get("pino"), d.get("ligar") is True)
             elif acao == "pwm":
                 res = cfg.pwm(ieee, d.get("pino"), d.get("pct"))
+            elif acao == "sinal":
+                res = cfg.sinal(ieee)
             elif acao == "amostrar":
                 res = cfg.amostrar(ieee)
             else:

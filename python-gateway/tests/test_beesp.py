@@ -131,6 +131,21 @@ class ConfigTests(Base):
         self.assertAlmostEqual(self.gw.bridge.samples[A]["beesp"]["D3"]["valor"], 24, delta=2)
 
 
+class SinalTests(Base):
+    def test_sinal_do_no(self):
+        self.assertEqual(self.cfg.sinal(A), {"respondeu": True, "dbm": -52})
+        self.xb3.r["DB"] = b"\x00"
+        self.assertEqual(self.cfg.sinal(A), {"respondeu": True, "dbm": None})
+        self.xb3.mudo = True
+        self.assertEqual(self.cfg.sinal(A), {"respondeu": False, "dbm": None})
+
+    def test_nao_atrapalha_uma_configuracao_em_andamento(self):
+        with self.cfg._lock:
+            antes = time.time()
+            self.assertEqual(self.cfg.sinal(A), {"ocupado": True})
+            self.assertLess(time.time() - antes, 0.5)
+
+
 class TelemetriaTests(Base):
     def test_temperatura_do_ad3_vai_certa_para_a_plataforma(self):
         C.save_devices([{"ieee": A, "nome": "NO3", "token": "t"}])
@@ -164,7 +179,7 @@ class TelemetriaTests(Base):
         self.cfg.configurar(A, {"pinos": {"D0": "analogico", "D1": "analogico", "D2": "analogico", "D3": "analogico",
                                           "P1": "saida", "P0": "entrada", "D7": "saida", "D4": "entrada"}, "ir_ms": 0})
         self.cfg.saida(A, "D7", True)
-        self.assertEqual({k: v for k, v in enviados[0].items() if k not in ("token", "gateway", "zigbee_ieee", "nome", "pan_id")}, {"relay3": 1})
+        self.assertEqual({k: v for k, v in enviados[-1].items() if k not in ("token", "gateway", "zigbee_ieee", "nome", "pan_id")}, {"relay1": 0, "relay3": 1})
         self.xb3.pressionado = {"D4"}
         p, tela = self.amostra(enviados), self.gw.bridge.samples[A]["beesp"]
         self.assertEqual([p.get(k) for k in ("relay1", "relay2", "relay3", "relay4", "button1", "button2", "button3", "button4")],

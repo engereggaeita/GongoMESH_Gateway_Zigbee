@@ -372,6 +372,10 @@ class Gateway:
         p["ts_ms"] = ts_ms or self.relogio.agora_ms()
         self.outbox.enqueue(p, no=dev["ieee"])
 
+    def envia_de(self, ieee: str) -> bool:
+        dev = C.find_device(C.load_devices(), ieee)
+        return bool(dev and dev["ativo"])
+
     def enviar_estado(self, ieee: str, campos: dict) -> None:
         """Estado de uma saída logo depois de acionada, pelo painel ou pela plataforma."""
         dev = C.find_device(C.load_devices(), ieee)
@@ -434,6 +438,7 @@ class Gateway:
                        "ultimo_frame_ha_s": int(time.time() - self.link.last_frame_ts) if self.link.last_frame_ts else None},
             "sirineo": {"pendentes": self.outbox.pending(), "enviados_ok": self.outbox.sent_ok,
                         "falhas": self.outbox.sent_fail, "descartados": self.outbox.dropped,
-                        "ultimo_http": self.outbox.last_code, "erro": self.outbox.last_error},
+                        "ultimo_http": self.outbox.last_code, "erro": self.outbox.last_error,
+                        "falha": self.outbox.last_fail, "ultimo_ok": self.outbox.last_ok_ts or None},
             "comandos": self.nuvem.status(),
         }

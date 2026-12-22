@@ -11,7 +11,7 @@
   const hora = (ts) => new Date(ts).toLocaleTimeString('pt-BR');
   const br = (n, casas) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
-  const S = { nos: {}, amostras: {}, configs: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
+  const S = { nos: {}, sinais: {}, amostras: {}, configs: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
     no: lembrar('gm-no') || '', vista: lembrar('gm-vista') || 'gauges', canais: JSON.parse(lembrar('gm-canais') || '{}'), lendo: {}, pesquisando: false, coordenador: '', form: null };
   const MODOS = { desligado: 'Desligado', saida: 'Saída digital', entrada: 'Entrada digital', analogico: 'Leitura analógica', pwm: 'Saída PWM', outro: 'Função de fábrica' };
   const DIGITAIS = () => Object.keys(S.pinos).filter((c) => S.pinos[c].rele);
@@ -84,7 +84,7 @@
 
   // ---------- telas ----------
   const TELAS = {
-    dispositivos: { nome: 'Dispositivos', grupo: 'Rede', icone: 'f1eb', html: telaDispositivos, ouve: ['nos', 'amostra'] },
+    dispositivos: { nome: 'Dispositivos', grupo: 'Rede', icone: 'f1eb', html: telaDispositivos, ouve: ['nos', 'amostra', 'sinal'], aoAbrir: () => medirSinais() },
     saida: { nome: 'Saída digital', grupo: 'BEESP MF', icone: 'f205', html: telaSaida, ouve: ['nos', 'config'], usaNo: true },
     entrada: { nome: 'Entrada digital', grupo: 'BEESP MF', icone: 'f25a', html: telaEntrada, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     analogica: { nome: 'Leitura analógica', grupo: 'BEESP MF', icone: 'f625', html: telaAnalogica, ouve: ['nos', 'config', 'amostra'], usaNo: true },
@@ -97,14 +97,55 @@
   };
   let atual = 'dispositivos';
 
+  // O sinal vem do comando DB, lido no próprio nó: vale só para o último trecho de rádio. As faixas são nossas, não da Digi.
+  const FORCA = [[-65, 4, 'Forte'], [-80, 3, 'Bom'], [-90, 2, 'Fraco'], [-999, 1, 'Muito fraco']];
+  function sinal(n) {
+    const s = S.sinais[n.endereco64];
+    if (!s) return '<span class="sinal vago">Medindo…</span>';
+    if (s.dbm === null) return `<span class="sinal vago">${s.respondeu ? 'Sem medida' : 'Sem resposta'}</span>`;
+    const [, barras, nome] = FORCA.find(([min]) => s.dbm >= min);
+    const pai = n.device_type !== 2 ? '' : n.parent === '0000' ? 'com o coordenador' : (Object.values(S.nos).find((p) => p.my === n.parent) || {}).ni;
+    const via = !pai ? '' : pai.startsWith('com o ') ? pai : 'com ' + pai;
+    return `<span class="sinal f${barras}${s.velho ? ' velho' : ''}" title="Medido às ${hora(s.ts)}"><span class="barras" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span><strong>${nome}</strong> <span class="num">${s.dbm} dBm</span><small>${s.velho ? 'às ' + hora(s.ts) : esc(via)}</small></span></span>`;
+  }
+  let medindo = false, medirDepois = 0;
+  /** Um nó por vez, só com esta tela aberta, e de novo a cada minuto. */
+  async function medirSinais() {
+    clearTimeout(medirDepois);
+    if (medindo) return;
+    medindo = true;
+    let espera = 60000;
+    for (const id of Object.keys(S.nos)) {
+      if (atual !== 'dispositivos' || document.hidden) break;
+      const s = S.sinais[id];
+      if (s && Date.now() - s.tentou < 50000) continue;
+      if (S.pesquisando) { espera = 3000; break; }
+      let r;
+      try { r = await (await pedir('/api/no/sinal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no: id }) })).json(); } catch (e) { break; }
+      if (!r.ok || r.ocupado) { espera = 5000; continue; }
+      const tentou = Date.now();
+      S.sinais[id] = r.dbm === null && s && s.dbm !== null ? { ...s, tentou, velho: true } : { dbm: r.dbm, respondeu: r.respondeu, ts: tentou, tentou };
+      mudou('sinal');
+    }
+    medindo = false;
+    if (atual === 'dispositivos') medirDepois = setTimeout(medirSinais, espera);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && atual === 'dispositivos') medirSinais(); });
+  async function copiar(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {       // sem HTTPS o navegador não libera a área de transferência
+      const x = document.createElement('textarea'); x.value = t; x.className = 'so-copia'; document.body.append(x); x.select();
+      const ok = document.execCommand('copy'); x.remove(); return ok;
+    }
+  }
+
   function telaDispositivos() {
     const nos = Object.values(S.nos);
     const cab = `<div class="barra">${botaoPesquisar()}<span class="info">${nos.length === 1 ? '1 dispositivo na rede' : nos.length + ' dispositivos na rede'}</span></div>`;
     if (!nos.length) return cab + vazio('f1eb', 'Nenhum nó encontrado ainda', 'A pesquisa leva cerca de 8 segundos. Um XBee só aparece se estiver ligado e com o PAN ID em 0 ou igual ao do coordenador.');
     const linhas = nos.map((n) => {
       const a = S.amostras[n.endereco64], cad = S.cadastrados.includes(n.endereco64);
-      return `<tr><td><strong>${esc(n.ni || 'Sem nome')}</strong></td><td class="mono">${esc(n.endereco64.toUpperCase())}</td><td class="mono">${esc((n.my || '').toUpperCase())}</td>
-        <td>${esc(n.device_type_text || 'Não informado')}</td><td class="num">${a && a.ts ? hora(a.ts) : 'Nenhuma'}</td>
+      return `<tr><td><strong>${esc(n.ni || 'Sem nome')}</strong></td><td><span class="endereco"><span class="mono">${esc(n.endereco64.toUpperCase())}</span><button class="btn pequeno" data-copiar="${esc(n.endereco64.toUpperCase())}" aria-label="Copiar o endereço de ${esc(n.ni || 'nó sem nome')}">${S.copiado === n.endereco64.toUpperCase() ? ic('f00c') + 'Copiado' : ic('f0c5') + 'Copiar'}</button></span></td><td class="mono">${esc((n.my || '').toUpperCase())}</td>
+        <td>${esc(n.device_type_text || 'Não informado')}</td><td>${sinal(n)}</td><td class="num">${a && a.ts ? hora(a.ts) : 'Nenhuma'}</td>
         <td>${cad ? '<span class="selo ok">Cadastrado</span>' : `<button class="btn pequeno" data-cadastrar="${esc(n.endereco64)}">Cadastrar</button>`}</td>
         <td><button class="btn pequeno" data-config="${esc(n.endereco64)}">${ic('f1de')}Configurar</button></td></tr>`;
     }).join('');
@@ -114,7 +155,7 @@
       (filhos[pai ? pai.my : '0000'] ||= []).push(n);
     });
     const ramo = (id, visto) => (filhos[id] || []).filter((n) => !visto.includes(n.my)).map((n) => `<li><span class="folha">${ic(n.device_type === 1 ? 'f6ff' : 'f2db')}<span>${esc(n.ni || n.endereco64.toUpperCase())}<br><small>${esc(n.device_type_text)}</small></span></span>${(filhos[n.my] || []).length ? '<ul>' + ramo(n.my, [...visto, n.my]) + '</ul>' : ''}</li>`).join('');
-    return cab + `<div class="card rolagem"><table><thead><tr><th>Nome</th><th>Endereço 64 bits</th><th>MY</th><th>Tipo</th><th>Última leitura</th><th>SiriNEO Things</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+    return cab + `<div class="card rolagem dispositivos"><table><thead><tr><th>Nome</th><th>Endereço 64 bits</th><th>MY</th><th>Tipo</th><th>Sinal</th><th>Última leitura</th><th>SiriNEO Things</th><th></th></tr></thead><tbody>${linhas}</tbody></table><p class="sub rodape-tabela">O sinal é medido pelo próprio nó e vale só para o último trecho de rádio. Se a mensagem passa por um roteador, é o sinal entre o nó e esse roteador.</p></div>
       <div class="card"><h2>Topologia da rede</h2><ul class="arvore"><li><span class="folha">${ic('f1eb')}<span>${esc(S.coordenador || 'Coordenador')}<br><small>Coordenador</small></span></span><ul>${ramo('0000', [])}</ul></li></ul></div>`;
   }
 
@@ -337,6 +378,8 @@
   const LEITURAS = { temperature: ['Temperatura', ' °C'], humidity: ['Umidade', ' %'], luminosity_pct: ['Luz', ' %'], pot1_pct: ['Potenciômetro 1', ' %'], pot2_pct: ['Potenciômetro 2', ' %'], battery_pct: ['Bateria', ' %'], button: ['Botão', ''], texto: ['Texto', ''] };
   const pares = (l) => `<dl class="pares">${l.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   const texto = (n, rotulo, valor, extra) => `<label class="campo">${rotulo}<input type="text" name="${n}" value="${esc(valor)}" autocomplete="off" spellcheck="false" ${extra || ''}></label>`;
+  const quando = (ts) => ts ? new Date(ts * 1000).toLocaleString('pt-BR') : 'Nenhum desde que ligou';
+  const falha = (f) => f ? `${quando(f[0])}. ${esc(f[1])}` : 'Nenhuma desde que ligou';
   const escolha = (n, rotulo, valor, opcoes) => `<label class="campo">${rotulo}<select name="${n}">${opcoes.map(([v, t]) => `<option value="${esc(v)}" ${v === valor ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   const acao = (nome, icone, rotulo, cls) => `<button type="button" class="btn ${cls || ''}" data-admin="${nome}" ${S.admAcao ? 'disabled' : ''}>${S.admAcao === nome ? ic('f2f1', 'gira') + 'Aguarde…' : ic(icone) + rotulo}</button>`;
   const selo = (ok, sim, nao) => `<span class="selo ${ok ? 'ok' : 'ruim'}">${ok ? ic('f00c') + sim : nao}</span>`;
@@ -348,7 +391,7 @@
       if (!temToken(a)) return '';
       const o = a.status.sirineo, cod = o.ultimo_http;
       const r = !cod && !o.erro ? 'Nada foi enviado ainda.' : cod >= 200 && cod < 300 ? 'O último envio foi aceito pela SiriNEO Things.' : `<span class="texto-erro">O último envio falhou${cod ? ` (HTTP ${esc(cod)})` : ''}. ${esc(o.erro)}</span>`;
-      return `${acao('heartbeat', 'f1d8', 'Testar envio')}<span>${r}${o.pendentes ? ` ${o.pendentes} na fila.` : ''}</span>`;
+      return `${acao('heartbeat', 'f1d8', 'Testar envio')}<span>${r}${o.pendentes ? ` ${o.pendentes} na fila.` : ''}</span>${a.status.comandos.erro ? `<span class="texto-erro">A última consulta de comandos falhou: ${esc(a.status.comandos.erro)}.</span>` : ''}`;
     },
     procurar: () => acao('discover', 'f002', 'Procurar nós', 'principal') + (S.admAcao === 'discover' ? '<span>Leva cerca de 8 segundos.</span>' : ''),
     achados(a) {
@@ -366,11 +409,12 @@
     status(a) {
       const x = a.status.serial, o = a.status.sirineo, u = a.status.uptime_s;
       return pares([['Gateway ligado há', `${Math.floor(u / 3600)} h ${Math.floor(u / 60) % 60} min`], ['Frames recebidos', br(x.frames_rx, 0)],
-        ['Envios à SiriNEO', `${o.enviados_ok} aceitos, ${o.falhas} falhas, ${o.descartados} descartados, ${o.pendentes} na fila`]]);
+        ['Envios à SiriNEO', `${o.enviados_ok} aceitos, ${o.falhas} falhas, ${o.descartados} descartados, ${o.pendentes} na fila`],
+        ['Último envio aceito', quando(o.ultimo_ok)], ['Última falha de envio', falha(o.falha)], ['Última falha nos comandos', falha(a.status.comandos.falha)]]);
     },
     comandos(a) {
       const c = a.status.comandos;
-      if (!c.ativo) return `<p class="sub">Comandos desligados. ${temToken(a) ? 'Ligue só quando a SiriNEO Things avisar que os comandos estão prontos.' : 'Salve primeiro o token do gateway.'}</p>`;
+      if (!c.ativo) return `<p class="sub">Comandos desligados. ${temToken(a) ? 'Para a SiriNEO Things acionar os nós, escolha Ligado e salve.' : 'Salve primeiro o token do gateway.'}</p>`;
       const st = { consultando: 'Consultando', parado: 'Parado, tenta de novo a cada 5 minutos', tentando: 'Tentando de novo' }[c.situacao] || 'Começando';
       return pares([['Busca de comandos', st], ['Comandos', `${c.executados} executados, ${c.recusados} não executados, ${c.na_fila} na fila`], ['Confirmações a entregar', c.confirmar]]) + (c.erro ? `<p class="texto-erro">Erro: ${esc(c.erro)}.</p>` : '');
     },
@@ -534,8 +578,15 @@
     const at = [...el.attributes].filter((a) => a.name.startsWith('data-'));
     return at.length ? el.tagName.toLowerCase() + at.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('') : null;
   }
+  let apertado = false, redesenharAoSoltar = '';
+  $('pagina').addEventListener('pointerdown', () => { apertado = true; });
+  ['pointerup', 'pointercancel'].forEach((e) => addEventListener(e, () => {
+    apertado = false;
+    setTimeout(() => { const t = redesenharAoSoltar; redesenharAoSoltar = ''; if (t && !apertado) mudou(t); });
+  }));
   function mudou(tipo) {
-    if (tipo === 'nos') XB.nos();
+    if (tipo === 'nos') { XB.nos(); if (atual === 'dispositivos') { clearTimeout(medirDepois); medirDepois = setTimeout(medirSinais, 1500); } }
+    if (apertado) { redesenharAoSoltar = tipo; return; }         // trocar o botão no meio do clique faria o clique se perder
     const el = document.activeElement;
     // não troca a tela debaixo de quem está com uma lista aberta ou arrastando o controle
     if (TELAS[atual].ouve.includes(tipo) && !(el && $('pagina').contains(el) && el.matches('select,input[type=range]'))) desenhar();
@@ -624,6 +675,12 @@
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (d.ir) return ir(d.ir);
+    if (d.copiar) {
+      if (!await copiar(d.copiar)) return avisar('O navegador não deixou copiar. Selecione o endereço e use Ctrl+C.', true);
+      S.copiado = d.copiar; if (atual === 'dispositivos') desenhar();
+      clearTimeout(S.copiadoAte); S.copiadoAte = setTimeout(() => { S.copiado = ''; if (atual === 'dispositivos') desenhar(); }, 2500);
+      return;
+    }
     if (d.config) { XB.abrirNo(d.config); return ir('xbee'); }
     if (d.cadastrar) { S.adotar = d.cadastrar; return atual === 'admin' ? atualizarAdmin() : ir('admin'); }
     if ('cadastrarManual' in d) return abrirCadastro('');
@@ -866,11 +923,8 @@
     T.fixo = false; verFrame(l[l.length - 1] || null); el.scrollTop = el.scrollHeight;
   };
   $('btn-copiar').onclick = async () => {
-    const t = XB.texto(T.linha.frame, T.ver);
-    try { await navigator.clipboard.writeText(t); } catch (e) {       // sem HTTPS o navegador não libera a área de transferência
-      const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); document.execCommand('copy'); x.remove();
-    }
-    avisar('Copiado.');
+    const ok = await copiar(XB.texto(T.linha.frame, T.ver));
+    avisar(ok ? 'Copiado.' : 'O navegador não deixou copiar.', !ok);
   };
   $('btn-limpar').onclick = () => { $('terminal-linhas').textContent = ''; $('terminal-ultima').textContent = ''; T.fixo = false; verFrame(null); };
 

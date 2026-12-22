@@ -225,6 +225,8 @@ class Configurador:
         if ieee in self._brutos:
             if novos:
                 self._lido(ieee, {**self._brutos[ieee], **novos})
+                if any(c in DIGITAIS or c in RGB or c in ("M0", "M1") for c in novos):
+                    self._enviar_saidas(ieee, {})
         elif "AV" in novos:
             self._guarda_ref(ieee, referencia(novos["AV"], novos.get("%V"), True))
 
@@ -264,7 +266,7 @@ class Configurador:
         finally:
             lock.release()
 
-    def ler_se_faltar(self, ieee: str) -> None:
+    def ler_se_faltar(self, ieee: str, depois: Optional[Callable[[str], None]] = None) -> None:
         """Lê em segundo plano o modo dos pinos de um nó que está enviando, para saber o que é relé e o que é botão."""
         ieee = ieee.lower()
         if ieee in self.configs or time.monotonic() < self._proxima.get(ieee, 0) or not self._lendo_sozinho.acquire(blocking=False):
@@ -275,6 +277,8 @@ class Configurador:
             try:
                 self.ler(ieee)
                 self._proxima.pop(ieee, None)
+                if depois:
+                    depois(ieee)
             except Exception as e:
                 log.info("Modo dos pinos de %s ainda desconhecido: %s", ieee.upper(), e)
             finally:
@@ -344,6 +348,8 @@ class Configurador:
                 raise ErroNo(f"{e} A configuração não foi concluída: leia o nó de novo antes de repetir.")
             novo = self._ler(ieee)
             cfg = self._lido(ieee, novo)
+            if passos:
+                self._enviar_saidas(ieee, {})
             if self.plano(novo, pedido):
                 raise ErroNo("O nó respondeu, mas a leitura de conferência não bate com o pedido. Leia o nó de novo.")
             if pedido["gravar"]:
@@ -352,6 +358,34 @@ class Configurador:
                 except ErroNo as e:
                     raise ErroNo(f"A configuração está valendo, mas não ficou gravada na memória do nó. {e}")
             return {"config": cfg, "comandos": [f"{c}={p.hex().upper()}" for c, p in passos], "gravado": pedido["gravar"]}
+        finally:
+            lock.release()
+
+    def _enviar_saidas(self, ieee: str, campos: dict) -> None:
+        """Depois de acionar: manda à plataforma o estado de todas as saídas do nó, para as duas telas ficarem iguais.
+
+        Um IS só traz todos os pinos digitais, inclusive os de saída. Se ele falhar, vai ao menos o que mudou (`campos`).
+        """
+        cfg = self.configs.get(ieee)
+        if not cfg:                                           # sem os modos não dá para separar relé de botão
+            self.ler_se_faltar(ieee, self._reenviar_saidas)
+        elif self.gw.envia_de(ieee):
+            campos = {**campos, **modos(cfg), **estados({}, cfg)}
+            try:
+                r = self.gw.link.remote_at_wait(ieee, "IS", timeout=self.timeout)
+            except (ConnectionError, OSError):
+                r = None
+            if r is not None and r.ok:
+                s = xb.decode_samples(r.value, xb.IoSample(ieee.upper(), r.nwk))
+                campos.update(estados(s.digital, cfg))
+                campos.update({k: v for k, v in telemetria({}, s.digital, cfg).items() if k in CAMPO_RELE.values()})
+        if campos:
+            self.gw.enviar_estado(ieee, campos)
+
+    def _reenviar_saidas(self, ieee: str) -> None:
+        lock = self._exclusivo()
+        try:
+            self._enviar_saidas(ieee, {})
         finally:
             lock.release()
 
@@ -373,7 +407,7 @@ class Configurador:
                 cfg["pinos"][cmd] = {"modo": SAIDA, "valor": valor}
                 self._brutos[ieee][cmd] = bytes([valor])
                 self._publica(ieee, cfg)
-            self.gw.enviar_estado(ieee, {CAMPO_RELE[cmd]: int(ligar), CAMPO_MODO[cmd]: SAIDA})
+            self._enviar_saidas(ieee, {CAMPO_RELE[cmd]: int(ligar), CAMPO_MODO[cmd]: SAIDA})
             return {"ligado": ligar}
         finally:
             lock.release()
@@ -387,7 +421,7 @@ class Configurador:
             valor = round(pct / 100 * 1023).to_bytes(2, "big")
             self._cmd(ieee, PINOS[cmd]["pwm"], valor)
             self._anota(ieee, {PINOS[cmd]["pwm"]: valor})
-            self.gw.enviar_estado(ieee, {CAMPO_PWM[cmd]: round(pct), CAMPO_MODO[cmd]: PWM})
+            self._enviar_saidas(ieee, {CAMPO_PWM[cmd]: round(pct), CAMPO_MODO[cmd]: PWM})
             return {"pct": round(pct)}
         finally:
             lock.release()
@@ -449,12 +483,27 @@ class Configurador:
             if cmd in CAMPO_MODO:
                 campos[CAMPO_MODO[cmd]] = PWM if eh_pwm else SAIDA
             if estado is not None:
-                self.gw.enviar_estado(ieee, campos)
+                self._enviar_saidas(ieee, campos)
             if estado != valor:
                 raise Recusado("erro_radio", estado)
             return estado
         finally:
             self._lock.release()
+
+    def sinal(self, ieee: str, espera: float = 3.0) -> dict:
+        """DB: força, em dBm, com que o nó ouviu o último pacote (o nosso pedido). O manual da Digi avisa que vale só o último salto.
+
+        Não entra na fila das configurações nem dos comandos: se houver um em andamento, a tela tenta depois.
+        """
+        if not self.gw.link.connected or not self._lock.acquire(blocking=False):
+            return {"ocupado": True}
+        try:
+            r = self.gw.link.remote_at_wait(ieee, "DB", timeout=min(espera, self.timeout))
+        finally:
+            self._lock.release()
+        respondeu = r is not None and r.status != 4
+        n = int.from_bytes(r.value, "big") if respondeu and r.ok else 0
+        return {"respondeu": respondeu, "dbm": -n if n else None}          # 0 = nada recebido desde que ligou
 
     def amostrar(self, ieee: str) -> dict:
         """IS: pede uma leitura agora, sem esperar o intervalo."""

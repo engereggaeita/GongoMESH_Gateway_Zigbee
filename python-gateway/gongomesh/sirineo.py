@@ -2,10 +2,13 @@
 import json
 import logging
 import os
+import socket
 import sqlite3
+import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable, Optional, Tuple
 
@@ -21,6 +24,21 @@ MAX_BLOCKING_ATTEMPTS = 10
 LATE_S = 30
 
 
+def motivo_rede(e: BaseException, url: str) -> str:
+    """Erro de conexão em uma frase que a pessoa entende no painel."""
+    e = getattr(e, "reason", None) if isinstance(e, urllib.error.URLError) and isinstance(e.reason, BaseException) else e
+    onde = urllib.parse.urlsplit(url).hostname or url
+    if isinstance(e, socket.gaierror):
+        return f"não foi possível resolver {onde} (falha de DNS ou sem internet)"
+    if isinstance(e, TimeoutError):
+        return f"{onde} não respondeu a tempo"
+    if isinstance(e, ssl.SSLError):
+        return f"a conexão segura com {onde} falhou ({e})"
+    if isinstance(e, ConnectionRefusedError):
+        return f"{onde} recusou a conexão"
+    return f"falha na conexão com {onde} ({e})"
+
+
 def http_post(url: str, payload: dict, timeout: float = 10) -> Tuple[int, str]:
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"),
@@ -31,7 +49,7 @@ def http_post(url: str, payload: dict, timeout: float = 10) -> Tuple[int, str]:
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="ignore")
     except Exception as e:
-        return 0, str(e)
+        return 0, motivo_rede(e, url)
 
 
 class Outbox:
@@ -62,7 +80,8 @@ class Outbox:
         self.sent_fail = 0
         self.dropped = 0
         self.last_code = None
-        self.last_error = ""
+        self.last_error = ""                       # do último envio; some quando um envio dá certo
+        self.last_fail = None                      # (hora, texto) da última falha, guardada mesmo depois
         self.last_ok_ts = 0.0
 
     # ---------- API ----------
@@ -142,6 +161,7 @@ class Outbox:
                 self._offline_until = time.time() + delay
                 self.sent_fail += 1
                 self.last_error = f"Sem rede: {body[:200]}"
+                self.last_fail = (time.time(), self.last_error)
                 log.warning("%s; novo envio em %ss", self.last_error, delay)
                 break
             self._net_fails = 0
@@ -154,6 +174,7 @@ class Outbox:
                 continue
             self.sent_fail += 1
             self.last_error = f"HTTP {code}: {body[:200]}"
+            self.last_fail = (time.time(), self.last_error)
             if code in PERMANENT_ERRORS or (code == 404 and now - ts > NOT_FOUND_TTL_S):
                 log.error("Descartado (HTTP %s): %s", code, body[:200])
                 self._delete(rid)

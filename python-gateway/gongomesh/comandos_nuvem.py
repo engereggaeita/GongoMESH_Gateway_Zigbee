@@ -15,8 +15,10 @@ import time
 import urllib.parse
 from typing import Optional, Tuple
 
+from . import __version__
 from . import beesp
 from . import config as C
+from .sirineo import motivo_rede
 
 log = logging.getLogger("gongomesh.comandos")
 
@@ -64,7 +66,8 @@ class Cliente:
         if (u.scheme, u.netloc) != self._base:
             self.fechar()
             self._base = (u.scheme, u.netloc)
-        cab = {"Authorization": "Bearer " + self.gw.cfg["token"], "Accept": "application/json"}
+        cab = {"Authorization": "Bearer " + self.gw.cfg["token"], "Accept": "application/json",
+               "User-Agent": f"GongoMESH-Gateway/{__version__}"}
         dados = None
         if corpo is not None:
             dados = json.dumps(corpo).encode()
@@ -83,7 +86,7 @@ class Cliente:
                 self.fechar()
                 if reaproveitada and isinstance(e, (ConnectionError, http.client.RemoteDisconnected)):
                     continue              # o servidor tinha fechado a conexão parada: abre outra
-                return 0, {}, {"erro": str(e)}
+                return 0, {}, {"erro": motivo_rede(e, self.gw.cfg["sirineo_url"])}
         try:
             obj = json.loads(texto)
         except ValueError:
@@ -165,6 +168,7 @@ class Comandos:
         self._threads = []
         self._pausa_conf = 0.0
         self.situacao, self.erro = "", ""          # para o painel
+        self.ultima_falha = None                   # (hora, texto) da última consulta ou confirmação que falhou
         self.executados = self.recusados = 0
 
     # ---------- estado ----------
@@ -190,10 +194,12 @@ class Comandos:
         ativo = self.ativo()
         return {"ativo": ativo, "situacao": self.situacao if ativo else "desligado", "erro": self.erro if ativo else "",
                 "na_fila": self.na_fila(), "confirmar": self._reg.pendentes() if self._reg and not self._stop.is_set() else 0,
-                "executados": self.executados, "recusados": self.recusados}
+                "falha": self.ultima_falha, "executados": self.executados, "recusados": self.recusados}
 
     def _muda(self, situacao: str, erro: str = "") -> None:
         """O painel mostra sempre; o registro de eventos, só quando muda."""
+        if erro:
+            self.ultima_falha = (time.time(), "Consulta: " + erro)
         if (situacao, erro) != (self.situacao, self.erro):
             self.situacao, self.erro = situacao, erro
             self.gw.event(f"Comandos da SiriNEO: {erro or situacao}.", "warn" if erro else "info")
@@ -264,7 +270,7 @@ class Comandos:
             espera = _retry_after(cab, espera)
             self._muda("consultando", "a plataforma pediu para consultar mais devagar (HTTP 429)")
         else:
-            self._muda("tentando", f"a plataforma respondeu HTTP {cod}" if cod else "sem conexão com a plataforma")
+            self._muda("tentando", f"a plataforma respondeu HTTP {cod}" if cod else r["erro"])
         return espera
 
     def receber(self, c) -> None:
@@ -363,9 +369,11 @@ class Comandos:
                 self.gw.relogio.ajustar(r.get("agora_ms"))
                 reg.entregue(n)
             elif cod in (400, 401, 404):
+                self.ultima_falha = (time.time(), f"Confirmação do comando {cid} recusada (HTTP {cod})")
                 log.error("Confirmação do comando %s descartada (HTTP %s): %s", cid, cod, corpo)
                 reg.entregue(n)
             else:
+                self.ultima_falha = (time.time(), "Confirmação: " + (f"a plataforma respondeu HTTP {cod}" if cod else r["erro"]))
                 reg.adiar(n, 0 if cod in (403, 429) else espera)
                 if cod in (0, 403, 429):
                     self._pausa_conf = time.time() + (ESPERA_SEM_ACESSO_S if cod == 403 else _retry_after(cab, 1) if cod == 429 else espera)
