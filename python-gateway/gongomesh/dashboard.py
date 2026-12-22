@@ -168,17 +168,17 @@ class DashboardBridge:
             return  # já há uma pesquisa em andamento
         try:
             self.hub.emit("update", msg_log("Pesquisando nós (ATND)… aguarde alguns segundos."))
-            def on_node(n):
-                self.publish_node(node_row(n["ieee"], int(n["nwk"], 16), n["nome"], n["parent"], n["device_type"]))
-                self.gw._seen(n["ieee"], n["nome"], int(n["nwk"], 16))
-
-            nodes = self.gw.link.discover_nodes(on_node=on_node)
+            nodes = self.gw.link.discover_nodes(on_node=self.achou)
             self.hub.emit("update", msg_log(f"Pesquisa concluída: {len(nodes)} nó(s)."))
         except Exception as e:
             log.exception("Falha no ND")
             self.hub.emit("update", msg_log(f"Erro na pesquisa: {e}"))
         finally:
             self._nd_lock.release()
+
+    def achou(self, n: dict) -> None:
+        self.publish_node(node_row(n["ieee"], int(n["nwk"], 16), n["nome"], n["parent"], n["device_type"]))
+        self.gw._seen(n["ieee"], n["nome"], int(n["nwk"], 16))
 
     def _remote_at(self, d: dict) -> dict:
         try:

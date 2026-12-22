@@ -11,10 +11,10 @@
   <div class="app">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-logo"><img src="painel/logo.png" alt="SiriNEO Things"></div>
+      <button class="serial-atual" id="btn-serial"><span><small>Conexão com o coordenador</small><span class="serial"><span class="ponto" id="serial-ponto"></span><strong id="serial-texto">Conectando…</strong></span><small id="serial-detalhe"></small></span><i class="ic" aria-hidden="true">&#xf1e6;</i></button>
       <nav class="sidebar-menu" id="menu" aria-label="Menu principal"></nav>
       <div class="sidebar-footer">
-        <div class="linha"><span class="serial"><span class="ponto" id="serial-ponto"></span><span id="serial-texto">Conectando…</span></span><span id="versao"></span></div>
-        <div id="serial-detalhe"></div>
+        <div class="linha"><span>GongoMESH Gateway</span><span id="versao"></span></div>
       </div>
     </aside>
     <div class="backdrop" id="backdrop"></div>
@@ -37,6 +37,18 @@
       </section>
     </main>
   </div>
+  <dialog class="splash" id="splash" aria-labelledby="splash-titulo">
+    <img src="painel/logo.png" alt="SiriNEO Things">
+    <h1 id="splash-titulo">Conecte ao coordenador</h1>
+    <p>É o XBee encaixado na placa GongoMESH. Nela, a porta é /dev/serial0, e o baud rate de fábrica do XBee é 9600.</p>
+    <form id="conexao">
+      <label class="campo">Porta serial<select name="porta"></select></label>
+      <label class="campo">Baud rate<select name="baud"></select></label>
+      <button class="btn">Conectar</button>
+    </form>
+    <div id="splash-estado" role="status"></div>
+    <button class="btn" id="splash-continuar"></button>
+  </dialog>
   <div class="avisos" id="avisos" role="status" aria-live="polite"></div>
   <script src="assets/js/gauge.min.js"></script>
   <script src="painel/painel.js"></script>

@@ -83,6 +83,8 @@ class SerialSimulada:
         self.nos = {n.ieee: n for n in nos}
         self.atraso = atraso
         self._out = bytearray()
+        self.coordenador = {"SH": _b(0x0013A200, 4), "SL": _b(0x41C00D00, 4), "NI": b"CoordGongoMESH1", "ID": _b(0x1979, 8), "CH": b"\x10",
+                            "AI": b"\x00", "VR": _b(0x1014, 2), "AP": b"\x01", "CE": b"\x01", "NJ": b"\xFF", "SC": b"\xFF\xFF", "MY": b"\x00\x00"}
         self._cv = threading.Condition()
         self._leitor = xb.FrameReader()
 
@@ -109,7 +111,10 @@ class SerialSimulada:
                     self._emite(bytes([xb.AT_RESPONSE, d[0]]) + b"ND\x00" + _b(n.nwk, 2) + bytes.fromhex(n.ieee)
                                 + n.nome.encode() + b"\x00\x00\x00" + bytes([n.tipo]) + b"\x00\xC1\x05\x10\x1E")
             elif fr.type == xb.AT_COMMAND:
-                self._emite(bytes([xb.AT_RESPONSE, d[0]]) + d[1:3] + b"\x00")
+                cmd = d[1:3].decode()
+                if len(d) > 3:
+                    self.coordenador[cmd] = d[3:]
+                self._emite(bytes([xb.AT_RESPONSE, d[0]]) + d[1:3] + b"\x00" + (b"" if len(d) > 3 else self.coordenador.get(cmd, b"")))
             elif fr.type == xb.REMOTE_AT_COMMAND:
                 no = self.nos.get(d[1:9].hex().upper())
                 if no is None or no.mudo:

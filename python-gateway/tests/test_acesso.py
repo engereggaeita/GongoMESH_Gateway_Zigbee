@@ -41,13 +41,13 @@ class LoginTests(unittest.TestCase):
         for p in ("/", "/home.html", "/admin", "/home-classico.html", "/Login.HTML", "/painel/../home.html"):
             st, h, _ = self.pedir("GET", p)
             self.assertEqual((st, h["Location"].split("?")[0]), (303, "/login.html"), p)
-        for p in ("/api/painel", "/api/status", "/api/devices", "/events", "/portas", "/healthz", "/painel/painel.js", "/logo.png"):
+        for p in ("/api/painel", "/api/admin", "/api/status", "/api/devices", "/events", "/portas", "/healthz", "/painel/painel.js", "/logo.png"):
             st, h, _ = self.pedir("GET", p)
             self.assertEqual((st, h["WWW-Authenticate"]), (401, None), p)
         for p in ("/api/no/ler", "/socket/emit"):
             self.assertEqual(self.pedir("POST", p, "{}", **JS)[0], 401, p)
-        for p in ("/save", "/device_add", "/device_delete", "/action"):
-            self.assertEqual(self.pedir("POST", p, "idx=0")[0], 303, p)
+        for p in ("config", "cadastrar", "excluir", "acao"):
+            self.assertEqual(self.pedir("POST", "/api/admin/" + p, "{}", **JS)[0], 401, p)
 
     def test_login_page_assets_are_public(self):
         for p in web.PUBLICOS:
@@ -55,8 +55,9 @@ class LoginTests(unittest.TestCase):
 
     def test_login_opens_panel_and_admin(self):
         ck = self.cookie()
-        for p in ("/home.html", "/admin", "/api/painel"):
+        for p in ("/home.html", "/api/admin", "/api/painel"):
             self.assertEqual(self.pedir("GET", p, Cookie=ck)[0], 200, p)
+        self.assertEqual(self.pedir("GET", "/admin", Cookie=ck)[1]["Location"], "/home.html#admin")
 
     def test_wrong_password_and_old_logins_are_refused(self):
         self.assertEqual(self.entrar("acao")[0], 401)
@@ -96,7 +97,7 @@ class LoginTests(unittest.TestCase):
 
     def test_open_when_no_user_configured(self):
         self.gw.cfg["web_user"] = ""
-        self.assertEqual(self.pedir("GET", "/admin")[0], 200)
+        self.assertEqual(self.pedir("GET", "/api/admin")[0], 200)
 
 
 if __name__ == "__main__":

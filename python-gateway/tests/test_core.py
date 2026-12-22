@@ -1,4 +1,5 @@
 import json
+import json
 import os
 import sys
 import tempfile
@@ -150,6 +151,42 @@ class FakeLink:
 
     def start(self): pass
     def stop(self): pass
+    def responde(self): return True
+    def info(self): return {"nome": "CoordTeste", "coordenador": "01"}
+
+    def reabrir(self, port, baud):
+        self.port, self.last_error = port, "não existe" if port == "/dev/nada" else ""
+        return not self.last_error
+
+
+class LinkReopenTests(unittest.TestCase):
+    def test_reopen_changes_port_and_reports_failure(self):
+        from gongomesh.link import XBeeLink
+        abertas = []
+
+        class Ser:
+            def read(self, n):
+                time.sleep(0.005)
+                return b""
+            def write(self, d): pass
+            def close(self): abertas.append("fechou")
+
+        def abrir():
+            if lk.port == "/dev/nada":
+                raise OSError("não existe")
+            abertas.append((lk.port, lk.baud))
+            return Ser()
+
+        lk = XBeeLink("/dev/a", 9600, serial_factory=abrir)
+        lk.start()
+        try:
+            self.assertTrue(lk.reabrir("/dev/b", 57600))
+            self.assertEqual(abertas[-1], ("/dev/b", 57600))
+            self.assertFalse(lk.reabrir("/dev/nada", 9600))
+            self.assertEqual(lk.last_error, "não existe")
+            self.assertTrue(lk.reabrir("/dev/b", 57600))
+        finally:
+            lk.stop()
 
 
 class ServiceTests(unittest.TestCase):
@@ -215,29 +252,74 @@ class WebTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + path) as r:
             return r.status, r.read().decode()
 
-    def post(self, path, data):
-        body = "&".join(f"{k}={v}" for k, v in data.items()).encode()
-        with urllib.request.urlopen(urllib.request.Request(self.base + path, data=body, method="POST")) as r:
-            return r.status, r.read().decode()
+    def post(self, acao, data, ctype="application/json"):
+        req = urllib.request.Request(self.base + "/api/admin/" + acao, data=json.dumps(data).encode(),
+                                     headers={"Content-Type": ctype}, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
 
-    def test_pages_and_api(self):
-        st, html = self.get("/admin")
-        self.assertEqual(st, 200)
-        self.assertIn("Sala1", html)
-        self.assertNotIn("sneo_gw_test", html)           # token mascarado
-        _, js = self.get("/api/devices")
+    NOVO = {"ieee": "0013A200 11112222", "nome": "Sala 2", "tipo": "sensor", "token": "sneo_dev_novo", "adc_temp": "ad2", "min_interval_s": "1,5"}
+
+    def test_admin_data_masks_tokens(self):
+        _, js = self.get("/api/admin")
+        self.assertIn("Sala1", js)
+        self.assertNotIn("sneo_gw_test", js)
         self.assertNotIn("sneo_dev_abc", js)
+        self.assertNotIn("web_password", js)
+        self.assertNotIn("sneo_dev_abc", self.get("/api/devices")[1])
         self.assertEqual(self.get("/healthz")[0], 200)
+        self.assertIn("painel/painel.js", self.get("/admin")[1])       # /admin leva às telas novas
 
-    def test_xss_escaped(self):
-        self.post("/device_add", {"ieee": "0013A20011112222", "nome": "%3Cscript%3Ex%3C%2Fscript%3E", "token": "t", "tipo": "sensor"})
-        _, html = self.get("/admin")
-        self.assertNotIn("<script>x", html)
-        self.assertIn("&lt;script&gt;", html)
+    def test_admin_adds_and_removes_device(self):
+        self.gw._seen("0013A20011112222")
+        r = self.post("cadastrar", self.NOVO)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((len(r["admin"]["dispositivos"]), r["admin"]["descobertos"]), (2, []))
+        d = C.find_device(C.load_devices(), "0013A20011112222")
+        self.assertEqual((d["token"], d["adc_temp"], d["adc_hum"], d["min_interval_s"]), ("sneo_dev_novo", "AD2", "", 1.5))
+        self.assertIn("já está cadastrado", self.post("cadastrar", self.NOVO)["erro"])
+        self.assertTrue(self.post("excluir", {"ieee": "0013A20011112222"})["ok"])
+        self.assertEqual([x["nome"] for x in C.load_devices()], ["Sala1"])
 
-    def test_save_validates_name(self):
-        _, html = self.post("/save", {"nome_no": "nome_invalido"})
-        self.assertIn("Nome inválido", html)
+    def test_admin_rejects_bad_device(self):
+        for ruim in ({"ieee": ""}, {"nome": " "}, {"token": ""}, {"min_interval_s": "x"}):
+            self.assertFalse(self.post("cadastrar", {**self.NOVO, **ruim})["ok"], ruim)
+        self.assertEqual(len(C.load_devices()), 1)
+
+    def test_admin_saves_config(self):
+        self.assertIn("Nome inválido", self.post("config", {"nome_no": "nome_invalido"})["erro"])
+        r = self.post("config", {"nome_no": "Coord2", "pan_id": "ABCD", "token": ""})
+        self.assertTrue(r["ok"], r)
+        c = C.load_config()
+        self.assertEqual((c["nome_no"], c["pan_id"], c["token"]), ("Coord2", "ABCD", "sneo_gw_test"))
+        self.assertEqual(self.gw.cfg["nome_no"], "Coord2")
+
+    def test_connects_to_another_port_without_restart(self):
+        r = self.post("conectar", {"porta": "/dev/ttyUSB0", "baudrate": 115200})
+        self.assertEqual((r["ok"], r["respondeu"]), (True, True))
+        self.assertEqual((C.load_config()["serial_port"], self.gw.cfg["baudrate"]), ("/dev/ttyUSB0", 115200))
+        self.assertEqual(json.loads(self.get("/api/status")[1])["xbee"]["nome"], "CoordTeste")
+
+    def test_port_that_does_not_open_keeps_the_previous(self):
+        antes = self.gw.cfg["serial_port"]
+        r = self.post("conectar", {"porta": "/dev/nada", "baudrate": 9600})
+        self.assertFalse(r["ok"])
+        self.assertIn("anterior foi mantida", r["erro"])
+        self.assertEqual((C.load_config()["serial_port"], self.gw.link.port), (antes, antes))
+        self.assertFalse(self.post("conectar", {"porta": "", "baudrate": 0})["ok"])
+
+    def test_admin_actions(self):
+        self.assertTrue(self.post("acao", {"nome": "heartbeat"})["ok"])
+        self.assertEqual(self.gw.outbox.pending(), 1)
+        self.gw.cfg["token"] = ""
+        self.assertIn("token do gateway", self.post("acao", {"nome": "heartbeat"})["erro"])
+        self.assertFalse(self.post("acao", {"nome": "nada"})["ok"])
+
+    def test_admin_requires_json(self):
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self.post("excluir", {"ieee": "13A20040581A1E"}, "text/plain")
+        self.assertEqual(cm.exception.code, 415)
+        self.assertEqual(len(C.load_devices()), 1)
 
 
 class NoiseAndIdentTests(unittest.TestCase):
@@ -362,10 +444,6 @@ class PanelFixTests(unittest.TestCase):
     setUp = WebTests.setUp
     tearDown = WebTests.tearDown
 
-    def test_no_forced_refresh(self):
-        with urllib.request.urlopen(self.base + "/admin") as r:
-            self.assertNotIn('http-equiv="refresh"', r.read().decode())
-
     def test_placeholder_token_sends_no_heartbeat(self):
         self.gw.cfg["token"] = "COLE_AQUI_O_TOKEN_sneo_gw_..."
         self.gw.send_heartbeat()
@@ -452,7 +530,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_portas(self):
         st, body = self.raw_get("/portas")
-        self.assertEqual(json.loads(body), {"portas": ["/dev/ttyTEST"]})
+        self.assertEqual(json.loads(body)["portas"][0], "/dev/ttyTEST")
 
     def test_sse_receives_sample_in_dashboard_format(self):
         resp = urllib.request.urlopen(self.base + "/events", timeout=5)

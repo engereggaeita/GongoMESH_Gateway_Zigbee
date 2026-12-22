@@ -26,6 +26,8 @@ class Gateway:
         self.discovered = {}                              # ieee -> info de nós não cadastrados
         self._last_sent_ts = {}
         self._lock = threading.Lock()
+        self._serial_lock = threading.Lock()
+        self.xbee: Optional[dict] = None                  # dados do XBee encaixado no gateway
         self._stop = threading.Event()
         self._hb_thread: Optional[threading.Thread] = None
         self.bridge = DashboardBridge(self)
@@ -53,11 +55,46 @@ class Gateway:
         self._hb_thread = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
         self._hb_thread.start()
         self.event("Gateway iniciado.")
+        threading.Thread(target=self.primeiro_contato, name="contato", daemon=True).start()
+
+    def primeiro_contato(self) -> None:
+        for _ in range(20):                    # a porta abre em outra thread; a resposta aparece em frames_rx
+            if self.link.connected:
+                self.identificar()
+                return
+            if self._stop.wait(0.25):
+                return
 
     def stop(self) -> None:
         self._stop.set()
         self.link.stop()
         self.outbox.stop()
+
+    def identificar(self) -> bool:
+        """Confere se o XBee encaixado responde e guarda quem ele é (nome, endereço, função) para as telas."""
+        respondeu = self.link.responde()
+        self.xbee = self.link.info() if respondeu else None
+        return respondeu
+
+    def conectar(self, porta: str, baud: int) -> dict:
+        """Abre a serial na porta e velocidade pedidas e grava a escolha. Se não abrir, volta à anterior."""
+        porta = str(porta or "").strip()
+        if not porta or not 1200 <= int(baud) <= 1_000_000:
+            raise ValueError("Escolha a porta serial e a velocidade.")
+        with self._serial_lock:
+            antes = (self.cfg["serial_port"], self.cfg["baudrate"])
+            if not self.link.reabrir(porta, int(baud)):
+                erro = self.link.last_error or "a porta não respondeu a tempo"
+                self.link.reabrir(*antes)
+                raise ValueError(f"Não consegui abrir {porta} ({erro}). A conexão anterior foi mantida.")
+            cfg = C.load_config()
+            cfg["serial_port"], cfg["baudrate"] = porta, int(baud)
+            C.save_config(cfg)
+            self.reload_config()
+            respondeu = self.identificar()
+        self.event(f"Serial aberta em {porta}, {baud} bps" + ("." if respondeu else ", mas o XBee não respondeu."),
+                   "info" if respondeu else "warn")
+        return {"ok": True, "respondeu": respondeu}
 
     def reload_config(self) -> None:
         self.cfg = C.load_config()
@@ -165,8 +202,8 @@ class Gateway:
     # ---------- estado para o painel ----------
     def status(self) -> dict:
         return {
-            "uptime_s": int(time.time() - self.started),
-            "serial": {"porta": self.cfg["serial_port"], "conectada": self.link.connected,
+            "uptime_s": int(time.time() - self.started), "xbee": self.xbee,
+            "serial": {"porta": self.cfg["serial_port"], "baudrate": self.cfg["baudrate"], "conectada": self.link.connected,
                        "erro": self.link.last_error, "frames_rx": self.link.frames_rx,
                        "ultimo_frame_ha_s": int(time.time() - self.link.last_frame_ts) if self.link.last_frame_ts else None},
             "sirineo": {"pendentes": self.outbox.pending(), "enviados_ok": self.outbox.sent_ok,

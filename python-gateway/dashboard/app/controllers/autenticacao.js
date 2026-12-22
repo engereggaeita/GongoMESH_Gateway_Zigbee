@@ -31,7 +31,7 @@
         body: JSON.stringify({ usuario: $('usuario').value.trim(), senha: $('senha').value, lembrar: $('lembrar').checked }) });
       r = await resp.json();
     } catch (e) { r = { ok: false, erro: 'O gateway não respondeu. Confira se ele está ligado e na rede.' }; }
-    if (r.ok) { location.replace(destino()); return; }
+    if (r.ok) { try { sessionStorage.removeItem('gm-splash'); } catch (e) { /* sem armazenamento */ } location.replace(destino()); return; }
     erro(r.erro); $('entrar').disabled = false; $('entrar').textContent = 'Entrar';
     $('senha').focus(); $('senha').select();
   };

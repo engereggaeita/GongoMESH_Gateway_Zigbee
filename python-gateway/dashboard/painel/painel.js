@@ -87,18 +87,19 @@
     analogica: { nome: 'Leitura analógica', grupo: 'BEESP MF', icone: 'f625', html: telaAnalogica, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     pwm: { nome: 'Saída PWM', grupo: 'BEESP MF', icone: 'f83e', html: telaPwm, ouve: ['nos', 'config'], usaNo: true },
     config: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaConfig, ouve: ['nos', 'config'], usaNo: true },
+    admin: { nome: 'Administração', grupo: 'Configuração', icone: 'f013', html: telaAdmin, ouve: [] },
   };
   let atual = 'dispositivos';
 
   function telaDispositivos() {
     const nos = Object.values(S.nos);
     const cab = `<div class="barra">${botaoPesquisar()}<span class="info">${nos.length === 1 ? '1 dispositivo na rede' : nos.length + ' dispositivos na rede'}</span></div>`;
-    if (!nos.length) return cab + vazio('f1eb', 'Nenhum nó encontrado ainda', 'A pesquisa leva cerca de 8 segundos. Cada nó aparece assim que responde.');
+    if (!nos.length) return cab + vazio('f1eb', 'Nenhum nó encontrado ainda', 'A pesquisa leva cerca de 8 segundos. Um XBee só aparece se estiver ligado e com o PAN ID em 0 ou igual ao do coordenador.');
     const linhas = nos.map((n) => {
       const a = S.amostras[n.endereco64], cad = S.cadastrados.includes(n.endereco64);
       return `<tr><td><strong>${esc(n.ni || 'Sem nome')}</strong></td><td class="mono">${esc(n.endereco64.toUpperCase())}</td><td class="mono">${esc((n.my || '').toUpperCase())}</td>
         <td>${esc(n.device_type_text || 'Não informado')}</td><td class="num">${a && a.ts ? hora(a.ts) : 'Nenhuma'}</td>
-        <td>${cad ? '<span class="selo ok">Cadastrado</span>' : `<a class="btn pequeno" href="/admin?adopt=${encodeURIComponent(n.endereco64)}">Cadastrar</a>`}</td>
+        <td>${cad ? '<span class="selo ok">Cadastrado</span>' : `<button class="btn pequeno" data-cadastrar="${esc(n.endereco64)}">Cadastrar</button>`}</td>
         <td><button class="btn pequeno" data-config="${esc(n.endereco64)}">${ic('f1de')}Configurar</button></td></tr>`;
     }).join('');
     const filhos = {};
@@ -287,8 +288,142 @@
       <div class="card"><h2>Soquete XBee</h2><div class="soquete"><div class="corpo">XBee</div>${soq}</div></div></div>`;
   }
 
+  // ---------- administração ----------
+  // Três passos para colocar o gateway para funcionar; o resto fica em Opções avançadas.
+  // Os formulários são desenhados uma vez só; depois apenas as partes que mudam (data-adm) são atualizadas,
+  // para nunca apagar o que alguém está digitando.
+  const TIPOS = { temperature: 'Temperatura/Umidade', button: 'Botão', sensor: 'Sensor', actuator: 'Atuador' };
+  const INFO = { ieee: 'Endereço 64 bits', nome: 'Nome', pan_id: 'PAN ID', canal: 'Canal', associacao: 'Associação', firmware: 'Firmware', api_mode: 'Modo API', coordenador: 'Coordenador', join_time: 'Tempo de entrada', scan_channels: 'Canais de busca', my: 'MY' };
+  const LEITURAS = { temperature: ['Temperatura', ' °C'], humidity: ['Umidade', ' %'], battery_pct: ['Bateria', ' %'], button: ['Botão', ''], texto: ['Texto', ''] };
+  const pares = (l) => `<dl class="pares">${l.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const texto = (n, rotulo, valor, extra) => `<label class="campo">${rotulo}<input type="text" name="${n}" value="${esc(valor)}" autocomplete="off" spellcheck="false" ${extra || ''}></label>`;
+  const acao = (nome, icone, rotulo, cls) => `<button type="button" class="btn ${cls || ''}" data-admin="${nome}" ${S.admAcao ? 'disabled' : ''}>${S.admAcao === nome ? ic('f2f1', 'gira') + 'Aguarde…' : ic(icone) + rotulo}</button>`;
+  const selo = (ok, sim, nao) => `<span class="selo ${ok ? 'ok' : 'ruim'}">${ok ? ic('f00c') + sim : nao}</span>`;
+  const temToken = (a) => a.config.token !== '(vazio)';
+  const ADM = {
+    seloToken: (a) => selo(temToken(a), 'Token salvo', 'Falta o token'),
+    seloCadastro: (a) => selo(a.dispositivos.length, a.dispositivos.length === 1 ? '1 cadastrado' : a.dispositivos.length + ' cadastrados', 'Nenhum cadastrado'),
+    envio(a) {
+      if (!temToken(a)) return '';
+      const o = a.status.sirineo, cod = o.ultimo_http;
+      const r = !cod && !o.erro ? 'Nada foi enviado ainda.' : cod >= 200 && cod < 300 ? 'O último envio foi aceito pela SiriNEO Things.' : `<span class="texto-erro">O último envio falhou${cod ? ` (HTTP ${esc(cod)})` : ''}. ${esc(o.erro)}</span>`;
+      return `${acao('heartbeat', 'f1d8', 'Testar envio')}<span>${r}${o.pendentes ? ` ${o.pendentes} na fila.` : ''}</span>`;
+    },
+    procurar: () => acao('discover', 'f002', 'Procurar nós', 'principal') + (S.admAcao === 'discover' ? '<span>Leva cerca de 8 segundos.</span>' : ''),
+    achados(a) {
+      if (!a.descobertos.length) return '';
+      return `<h3>Encontrados</h3><ul class="lista">${a.descobertos.map((d) => `<li><div><strong>${esc(d.nome || 'Nó sem nome')}</strong><small class="mono">${esc(d.ieee)}</small></div><button type="button" class="btn pequeno" data-cadastrar="${esc(d.ieee)}">Cadastrar</button></li>`).join('')}</ul>`;
+    },
+    cadastrados(a) {
+      if (!a.dispositivos.length) return '';
+      return `<h3>Cadastrados</h3><ul class="lista">${a.dispositivos.map((d) => {
+        const l = Object.keys(LEITURAS).filter((k) => k in d.leitura).map((k) => `${LEITURAS[k][0]}: ${esc(d.leitura[k])}${LEITURAS[k][1]}`).join(', ');
+        const botoes = S.excluir === d.ieee ? `<button type="button" class="btn pequeno perigo" data-excluir-sim="${esc(d.ieee)}">Excluir mesmo</button><button type="button" class="btn pequeno" data-excluir="">Cancelar</button>` : `<button type="button" class="btn pequeno" data-excluir="${esc(d.ieee)}">Excluir</button>`;
+        return `<li><div><strong>${esc(d.nome)}</strong><small>${esc(TIPOS[d.tipo] || d.tipo)}, <span class="mono">${esc(d.ieee)}</span>${d.ativo ? '' : ', inativo'}</small></div><div class="leitura">${l ? `${l}<small>às ${esc(d.leitura.ts)}</small>` : '<small>Nenhuma leitura ainda</small>'}</div><div class="acoes">${botoes}</div></li>`;
+      }).join('')}</ul>`;
+    },
+    status(a) {
+      const x = a.status.serial, o = a.status.sirineo, u = a.status.uptime_s;
+      return pares([['Gateway ligado há', `${Math.floor(u / 3600)} h ${Math.floor(u / 60) % 60} min`], ['Frames recebidos', br(x.frames_rx, 0)],
+        ['Envios à SiriNEO', `${o.enviados_ok} aceitos, ${o.falhas} falhas, ${o.descartados} descartados, ${o.pendentes} na fila`]]);
+    },
+    manutencao: () => acao('info', 'f05a', 'Ler dados do XBee') + acao('enable_api', 'f120', 'Colocar em modo API (AP=1)'),
+    resultado: () => S.admResultado || '',
+    eventos: (a) => a.eventos.length ? `<div class="eventos" tabindex="0" aria-label="Eventos do gateway">${a.eventos.map((e) => `<div class="${e.level === 'info' ? '' : 'texto-erro'}"><span class="num">${esc(e.ts)}</span> ${esc(e.msg)}</div>`).join('')}</div>` : '<p class="sub">Sem eventos.</p>',
+  };
+  const responde = () => !!S.serial.xbee || S.serial.serial.frames_rx > 0;
+  const passo = (n, nomeSelo, titulo, ajuda, corpo) => `<section class="card passo"><div class="numero" aria-hidden="true">${n}</div><div class="corpo-passo"><header><h2>${titulo}</h2><span data-adm="${nomeSelo}"></span></header><p class="sub">${ajuda}</p>${corpo}</div></section>`;
+  const dicaToken = (t) => t === '(vazio)' ? 'sneo_gw_...' : t + '  (já salvo; cole outro para trocar)';
+  function telaAdmin() {
+    const a = S.adm;
+    if (!a) return vazio('f2f1', 'Carregando a administração', 'Só um instante.');
+    const c = a.config;
+    return `<div id="adm">
+      ${passo(1, 'seloToken', 'Informe o token do gateway', 'Ele identifica este gateway na SiriNEO Things. Copie da plataforma, no cadastro do gateway, e cole aqui.',
+    `<form class="linha-form" data-form="config" data-aviso="Token salvo.">${texto('token', 'Token do gateway', '', `required placeholder="${esc(dicaToken(c.token))}"`)}<button class="btn principal">Salvar</button></form><div class="aviso-passo" data-adm="envio"></div>`)}
+      ${passo(2, 'seloCadastro', 'Cadastre os nós', 'Procure os nós ligados na rede e cadastre cada um com o token dele. Só os cadastrados enviam leituras à SiriNEO Things.',
+    `<div class="aviso-passo" data-adm="procurar"></div><div data-adm="achados"></div>
+      <form class="cadastro" data-form="cadastrar" hidden><h3>Cadastrar nó</h3>
+        <div class="dois">${texto('ieee', 'Endereço 64 bits', '', 'required placeholder="0013A20040581A1E"')}${texto('nome', 'Nome', '', 'required')}</div>
+        <div class="dois">${texto('token', 'Token do dispositivo', '', 'required placeholder="sneo_dev_..."')}<label class="campo">Tipo<select name="tipo">${Object.entries(TIPOS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label></div>
+        <details><summary>Ajustes do sensor</summary><div class="dois">${texto('adc_temp', 'Canal da temperatura', 'AD3')}${texto('adc_hum', 'Canal da umidade', '', 'placeholder="Sem sensor"')}${texto('min_interval_s', 'Segundos entre envios (0 envia todos)', '0', 'inputmode="decimal"')}</div></details>
+        <div class="fim"><button class="btn principal">Salvar nó</button><button type="button" class="btn" data-fechar-cadastro>Cancelar</button></div></form>
+      <button type="button" class="btn-texto" data-cadastrar-manual>Cadastrar digitando o endereço</button>
+      <div data-adm="cadastrados"></div>`)}
+      <details class="card avancado"><summary>Opções avançadas</summary>
+        <div class="grade dupla">
+          <form class="form" data-form="config" data-depois="apply"><h3>Rede Zigbee</h3><p class="sub">Os nós só entram na rede se usarem o mesmo PAN ID. Mude apenas se for necessário.</p>
+            <div class="dois">${texto('nome_no', 'Nome do coordenador', c.nome_no, 'required maxlength="20" pattern="[A-Za-z0-9]+" title="Até 20 letras e números, sem espaços"')}${texto('pan_id', 'PAN ID (hexadecimal)', c.pan_id, 'required')}</div>
+            <div class="fim"><button class="btn">Salvar e gravar no XBee</button></div></form>
+          <form class="form" data-form="config" data-aviso="Configuração salva."><h3>Gateway</h3>
+            <div class="dois">${texto('gateway_id', 'Identificação do gateway', c.gateway_id, 'required')}${texto('channel', 'Canal Zigbee (só informativo)', c.channel, 'required')}</div>
+            ${texto('sirineo_url', 'Endereço da SiriNEO Things', c.sirineo_url, 'required')}
+            <div class="fim"><button class="btn">Salvar</button></div></form>
+          <div class="form"><h3>Manutenção</h3><div class="fim" data-adm="manutencao"></div><div data-adm="resultado" role="status"></div><div data-adm="status"></div></div>
+          <div class="form"><h3>Eventos</h3><div data-adm="eventos"></div></div>
+        </div></details></div>`;
+  }
+  function abrirCadastro(ieee) {
+    const f = $('pagina').querySelector('[data-form=cadastrar]'), n = ieee && S.nos[ieee.toLowerCase()];
+    f.reset(); f.hidden = false;
+    f.elements.ieee.value = (ieee || '').toUpperCase(); if (n && n.ni) f.elements.nome.value = n.ni;
+    f.scrollIntoView({ block: 'center' });
+    f.elements[!ieee ? 'ieee' : n && n.ni ? 'token' : 'nome'].focus({ preventScroll: true });
+  }
+  function atualizarAdmin(novo) {
+    if (novo) { S.adm = novo; S.cadastrados = novo.dispositivos.map((d) => d.ieee.toLowerCase()); }
+    if (atual === 'admin' && S.adm && !$('adm')) $('pagina').innerHTML = telaAdmin();
+    if (!$('adm')) return;
+    $('pagina').querySelectorAll('[data-adm]').forEach((el) => {
+      const h = ADM[el.dataset.adm](S.adm);
+      if (el.desenho === h) return;       // igual ao que está na tela: não mexe em foco nem rolagem
+      el.desenho = h; el.innerHTML = h;
+    });
+    if (S.adotar && atual === 'admin') { const x = S.adotar; S.adotar = ''; abrirCadastro(x); }
+  }
+  async function carregarAdmin() {
+    try { atualizarAdmin(await (await pedir('/api/admin')).json()); } catch (e) { status(null); }
+  }
+  async function admin(acao, dados) {
+    let r;
+    try { r = await (await pedir('/api/admin/' + acao, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) })).json(); } catch (e) { r = { ok: false, erro: 'O gateway não respondeu. Confira se ele está ligado e na rede.' }; }
+    if (r.admin) atualizarAdmin(r.admin);
+    if (r.erro) avisar(r.erro, true);
+    return r;
+  }
+  async function acaoAdmin(nome) {
+    S.admAcao = nome; S.admResultado = ''; atualizarAdmin(); if (S.serial) janela();
+    const r = await admin('acao', { nome });
+    S.admAcao = '';
+    if (r.info) {
+      const l = Object.entries(INFO).filter(([k]) => r.info[k]);
+      S.admResultado = l.length ? pares(l.map(([k, n]) => [n, esc(r.info[k])])) : '<p class="texto-erro">O XBee não informou os dados. Confira a conexão no alto do menu.</p>';
+    } else if (nome === 'apply' && !r.erro) {
+      const falhas = Object.keys(r).filter((k) => k !== 'ok' && k !== 'admin' && r[k] !== 'OK');
+      if (r.ok) avisar('Rede salva e gravada no XBee.'); else avisar('A configuração foi salva, mas o XBee não confirmou: ' + falhas.join(', ') + '. Confira a conexão e tente de novo.', true);
+    } else if (nome === 'enable_api' && !r.erro) avisar(r.ok ? 'XBee em modo API.' : 'O XBee não confirmou a mudança. Tente de novo.', !r.ok);
+    else if (nome === 'heartbeat' && r.ok) { avisar('Teste enviado. A resposta aparece ao lado do botão.'); setTimeout(carregarAdmin, 2500); }
+    else if (nome === 'discover' && r.ok) avisar(!r.nos ? 'Nenhum nó respondeu. Confira se estão ligados e no mesmo PAN ID.' : r.nos === 1 ? '1 nó respondeu.' : `${r.nos} nós responderam.`, !r.nos);
+    atualizarAdmin(); if (S.serial) janela();
+    setTimeout(async () => { try { status(await (await pedir('/api/status')).json()); } catch (e) { status(null); } }, nome === 'enable_api' ? 3000 : 0);
+  }
+  $('pagina').addEventListener('submit', async (e) => {
+    const f = e.target; e.preventDefault();
+    if (!f.dataset.form) return;
+    const b = f.querySelector('button.principal') || f.querySelector('button'); b.disabled = true;
+    const r = await admin(f.dataset.form, Object.fromEntries(new FormData(f)));
+    b.disabled = false;
+    if (!r.ok) return;
+    if (f.dataset.form === 'cadastrar') { f.reset(); f.hidden = true; avisar('Nó cadastrado.'); return; }
+    S.coordenador = r.admin.config.nome_no; S.pan = r.admin.config.pan_id;
+    if (f.elements.token) { f.elements.token.value = ''; f.elements.token.placeholder = dicaToken(r.admin.config.token); }
+    if (f.dataset.depois) return acaoAdmin(f.dataset.depois);
+    avisar(f.dataset.aviso);
+  });
+
   // ---------- desenho ----------
   function desenhar() {
+    if ($('adm')) return atualizarAdmin();
     const pg = $('pagina'), foco = document.activeElement, sel = foco && pg.contains(foco) ? seletor(foco) : null;
     pg.innerHTML = TELAS[atual].html();
     encaixarGauges();
@@ -311,8 +446,9 @@
     document.title = TELAS[t].nome + ' | GongoMESH Gateway';
     document.querySelectorAll('.item[data-ir]').forEach((b) => { const a = b.dataset.ir === t; b.classList.toggle('ativo', a); a ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
-    $('pagina').scrollTop = 0;
-    desenhar(); lerSeFaltar();
+    $('pagina').textContent = ''; $('pagina').scrollTop = 0; S.excluir = S.admResultado = '';
+    desenhar(); lerSeFaltar(); atualizarAdmin();
+    if (t === 'admin') carregarAdmin();
   }
   function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
   function escolher(id) { S.no = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
@@ -347,6 +483,12 @@
     const d = b.dataset;
     if (d.ir) return ir(d.ir);
     if (d.config) { escolher(d.config); return ir('config'); }
+    if (d.cadastrar) { S.adotar = d.cadastrar; return atual === 'admin' ? atualizarAdmin() : ir('admin'); }
+    if ('cadastrarManual' in d) return abrirCadastro('');
+    if ('fecharCadastro' in d) { b.closest('form').hidden = true; return; }
+    if (d.admin) return acaoAdmin(d.admin);
+    if ('excluir' in d) { S.excluir = d.excluir; return atualizarAdmin(); }
+    if (d.excluirSim) { S.excluir = ''; if ((await admin('excluir', { ieee: d.excluirSim })).ok) avisar('Dispositivo excluído.'); return; }
     if (d.vista) { S.vista = d.vista; guardar('gm-vista', d.vista); return desenhar(); }
     if (d.saida) {
       b.disabled = true;
@@ -414,11 +556,70 @@
     if (d.tpEvento === '3' && /^(Pesquisa concluída|Erro na pesquisa)/.test(d.texto)) { S.pesquisando = false; mudou('nos'); }
   }
   function status(s) {
-    const ok = s && s.serial.conectada;
+    if (s) S.serial = s;
+    const aberta = s && s.serial.conectada, ok = aberta && responde();
     $('serial-ponto').className = 'ponto ' + (ok ? 'ok' : 'ruim');
-    $('serial-texto').textContent = !s ? 'Sem contato com o gateway' : ok ? 'XBee conectado' : 'XBee desconectado';
-    $('serial-detalhe').textContent = s ? `${s.serial.porta}, PAN ${S.pan}` : '';
+    $('serial-texto').textContent = !s ? 'Sem contato com o gateway' : ok ? 'XBee conectado' : aberta ? 'XBee não responde' : 'XBee desconectado';
+    $('serial-detalhe').textContent = s ? `${s.serial.porta}, ${s.serial.baudrate} bps` : '';
+    if (s) conexao();
   }
+  // ---------- porta serial (menu lateral) ----------
+  const BAUDS = [1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200];
+  const bauds = (b) => [...new Set([...BAUDS, b])].sort((x, y) => x - y);
+  const campo = (n) => $('conexao').elements[n];
+  const escolhaIgual = () => campo('porta').value === S.serial.serial.porta && campo('baud').value === String(S.serial.serial.baudrate);
+  function estadoSerial() {
+    if (!S.serial) return '';
+    const x = S.serial.serial, q = S.serial.xbee;
+    if (!x.conectada) return `<p class="texto-erro">A porta ${esc(x.porta)} não abriu${x.erro ? ': ' + esc(x.erro) : '.'}</p>`;
+    if (!responde()) return `<p class="texto-erro">A porta abriu, mas o XBee não respondeu. Tente outro baud rate. Se o módulo for novo, ele pode estar fora do modo API.</p>${acao('enable_api', 'f120', 'Colocar em modo API')}`;
+    if (!q) return '';
+    const coord = parseInt(q.coordenador, 16) === 1 || q.my === '0000';
+    return `<div class="encaixado"><div><small>XBee encaixado</small><strong>${esc(q.nome || 'Sem nome')}</strong></div><div><small>Função</small>${coord ? 'Coordenador da rede' : '<span class="texto-erro">Não é coordenador</span>'}</div><div><small>PAN ID</small>${esc((q.pan_id || '').replace(/^0+(?=.)/, '') || 'Não informado')}</div><div><small>Endereço 64 bits</small><span class="mono">${esc(q.ieee || 'Não informado')}</span></div></div>
+      ${coord ? '' : `<p class="texto-erro">Sem um coordenador aqui, o gateway não acessa a rede. Se este é o XBee do gateway, transforme-o em coordenador.</p>${acao('apply', 'f1eb', 'Tornar coordenador')}`}`;
+  }
+  function conexao() {
+    const s = S.serial.serial;
+    // só volta ao que está em uso quando ninguém está escolhendo outra porta ou velocidade
+    const lista = (el, itens, uso) => {
+      if (document.activeElement === el && el.value) return;
+      const antes = el.value, mexeu = antes && antes !== el.dataset.uso, h = itens.map((x) => `<option>${esc(x)}</option>`).join('');
+      if (el.desenho !== h) { el.desenho = h; el.innerHTML = h; }
+      el.value = mexeu && itens.map(String).includes(antes) ? antes : uso; el.dataset.uso = uso;
+    };
+    lista(campo('porta'), S.serial.portas || [s.porta], s.porta); lista(campo('baud'), bauds(s.baudrate), s.baudrate);
+    janela();
+  }
+  function janela() {
+    const s = S.serial.serial, igual = escolhaIgual(), ok = s.conectada && responde(), b = $('conexao').querySelector('button'), c = $('splash-continuar');
+    b.disabled = !!S.conectando; b.classList.toggle('principal', !ok || !igual);
+    b.innerHTML = S.conectando ? ic('f2f1', 'gira') + 'Conectando…' : ic('f1e6') + (ok && igual ? 'Reconectar' : 'Conectar');
+    c.classList.toggle('principal', ok && igual); c.textContent = ok ? 'Continuar' : 'Continuar sem conectar';
+    const h = S.conectando ? '' : estadoSerial();
+    if ($('splash-estado').desenho !== h) { $('splash-estado').desenho = h; $('splash-estado').innerHTML = h; }
+  }
+  // A janela abre a cada entrada no painel, e sempre que alguém clicar na conexão do menu.
+  function abrirJanela() {
+    if ($('splash').open) return;
+    $('splash').append($('avisos'));            // a janela fica acima de tudo: os avisos vão junto
+    $('splash').showModal(); $('splash-continuar').focus();
+  }
+  $('btn-serial').onclick = () => { document.body.classList.remove('menu-aberto'); abrirJanela(); };
+  $('splash-continuar').onclick = () => $('splash').close();
+  $('splash').onclose = () => { document.body.append($('avisos')); try { sessionStorage.setItem('gm-splash', '1'); } catch (e) { /* abre de novo na próxima */ } };
+  $('splash-estado').onclick = (e) => { const b = e.target.closest('[data-admin]'); if (b) acaoAdmin(b.dataset.admin); };
+  $('conexao').onchange = janela;
+  $('conexao').onsubmit = async (e) => {
+    e.preventDefault(); if (!S.serial || S.conectando) return;
+    S.conectando = true; janela();
+    const porta = campo('porta').value, r = await admin('conectar', { porta, baudrate: +campo('baud').value });
+    S.conectando = false;
+    if (r.ok) {
+      ['porta', 'baud'].forEach((n) => { campo(n).dataset.uso = campo(n).value; });
+      if (r.respondeu) avisar(`Conectado em ${porta}.`);
+    }
+    try { status(await (await pedir('/api/status')).json()); } catch (x) { status(null); }
+  };
   async function carregar() {
     const r = await (await pedir('/api/painel')).json();
     S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.configs = r.configs; S.coordenador = r.coordenador; S.pan = r.pan_id;
@@ -454,8 +655,7 @@
     guardar('gm-tema', t);
   }
   let grupo = '';
-  $('menu').innerHTML = Object.entries(TELAS).map(([k, t]) => { const g = t.grupo !== grupo ? `<h2>${t.grupo}</h2>` : ''; grupo = t.grupo; return g + `<button class="item" data-ir="${k}">${ic(t.icone)}${t.nome}</button>`; }).join('')
-    + `<a class="item" href="/admin">${ic('f013')}Administração</a>`;
+  $('menu').innerHTML = Object.entries(TELAS).map(([k, t]) => { const g = t.grupo !== grupo ? `<h2>${t.grupo}</h2>` : ''; grupo = t.grupo; return g + `<button class="item" data-ir="${k}">${ic(t.icone)}${t.nome}</button>`; }).join('');
   $('menu').onclick = (e) => { const b = e.target.closest('[data-ir]'); if (b) ir(b.dataset.ir); };
   $('btn-menu').onclick = () => {
     if (matchMedia('(max-width:1024px)').matches) document.body.classList.toggle('menu-aberto');
@@ -475,6 +675,11 @@
   tema(lembrar('gm-tema'));
   if (lembrar('gm-menu') === '0') document.body.classList.add('menu-oculto');
   carregar().catch(() => { status(null); avisar('Não consegui falar com o gateway. Recarregue a página em alguns segundos.', true); })
-    .then(() => { ir(location.hash.slice(1)); ouvir(); });
+    .then(() => {
+      ir(location.hash.slice(1)); ouvir();
+      let vista = null; try { vista = sessionStorage.getItem('gm-splash'); } catch (e) { /* sem armazenamento: mostra */ }
+      if (S.serial && !(vista && S.serial.serial.conectada)) abrirJanela();
+    });
+  setInterval(() => { if (atual === 'admin' && !S.admAcao) carregarAdmin(); }, 5000);
   setInterval(async () => { try { status(await (await pedir('/api/status')).json()); } catch (e) { status(null); } }, 10000);
 })();

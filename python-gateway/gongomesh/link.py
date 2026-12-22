@@ -44,6 +44,24 @@ class XBeeLink:
             self._thread.join(timeout=3)
         self._close()
 
+    def reabrir(self, port: str, baud: int, espera: float = 3.0) -> bool:
+        """Troca de porta ou velocidade sem reiniciar o serviço. Devolve True se a porta abriu."""
+        self.stop()
+        self.port, self.baud = port, baud
+        self.last_error, self.frames_rx, self.last_frame_ts = "", 0, 0.0
+        self.start()
+        fim = time.monotonic() + espera
+        while not self.connected and not self.last_error and time.monotonic() < fim:
+            time.sleep(0.02)
+        return self.connected
+
+    def responde(self) -> bool:
+        """Pergunta algo ao XBee: porta aberta não garante que ele esteja lá, nem na mesma velocidade."""
+        try:
+            return bool(self.at("AP", timeout=1.5))
+        except Exception:
+            return False
+
     def _open(self) -> None:
         if self._factory:
             self._ser = self._factory()
