@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "nome_no": "CoordGongoMESH1",
     "heartbeat_s": 60,                # POST periódico do gateway (status)
     "queue_max": 5000,                # máx. de mensagens pendentes no disco
+    "dashboard_dir": "",              # vazio = pasta 'dashboard' do projeto
     "web_host": "0.0.0.0",
     "web_port": 8080,
     "web_user": "",                   # vazio = sem autenticação

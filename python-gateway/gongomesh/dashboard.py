@@ -1,0 +1,183 @@
+"""Ponte entre o gateway (Python) e o Dashboard original (Angular).
+
+O Dashboard falava com o Node por socket.io. Aqui os mesmos eventos (update, updateTable,
+updateSamples, updateAnalogSamples) são entregues por Server-Sent Events (/events) e os comandos
+do navegador (conectar, atCommand, remote_at_command_req) chegam por POST (/socket/emit).
+Um pequeno shim (assets/js/gm-socket.js) devolve ao Dashboard a API `io.connect()/on()/emit()`.
+"""
+import logging
+import queue
+import threading
+import time
+from typing import Callable, Dict, Optional
+
+from . import xbee_api as xb
+
+log = logging.getLogger("gongomesh.dashboard")
+
+DEVICE_TYPES = {0: "Coordenador", 1: "Roteador", 2: "End Device"}
+VREF_MV = 1200.0
+
+
+def now_str() -> str:
+    return time.strftime("%d/%m/%Y %H:%M:%S")
+
+
+class Hub:
+    """Distribui eventos a todos os navegadores conectados (um Queue por navegador)."""
+
+    def __init__(self, maxsize: int = 500):
+        self._subs = set()
+        self._lock = threading.Lock()
+        self._maxsize = maxsize
+
+    def subscribe(self) -> "queue.Queue":
+        q: queue.Queue = queue.Queue(self._maxsize)
+        with self._lock:
+            self._subs.add(q)
+        return q
+
+    def unsubscribe(self, q) -> None:
+        with self._lock:
+            self._subs.discard(q)
+
+    def clients(self) -> int:
+        with self._lock:
+            return len(self._subs)
+
+    def emit(self, event: str, data: dict) -> None:
+        with self._lock:
+            subs = list(self._subs)
+        for q in subs:
+            try:
+                q.put_nowait((event, data))
+            except queue.Full:  # navegador lento: descarta o mais antigo
+                try:
+                    q.get_nowait()
+                    q.put_nowait((event, data))
+                except Exception:
+                    pass
+
+
+def hex_log(direction: str, raw: bytes) -> dict:
+    """Linha do console do Dashboard. direction: 'tx' (azul) ou 'rx' (laranja)."""
+    if direction == "tx":
+        color, label, tp = "#22A7F0", "Frame enviando", "1"
+    else:
+        color, label, tp = "#F89406", "Frame recebido", "2"
+    return {"frame": f'<span style="color: {color};">[{now_str()}] #{label}: Hexa: [ {raw.hex().upper()} ]</span>',
+            "tpEvento": tp}
+
+
+def msg_log(text: str) -> dict:
+    safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return {"frame": f'<span style="color: #2ecc71;">[{now_str()}] {safe}</span>', "tpEvento": "3"}
+
+
+def node_row(ieee: str, nwk: int, name: str, parent: int = 0xFFFE, dtype: int = -1) -> dict:
+    return {"ni": name or "", "my": f"{nwk:04x}", "endereco64": ieee.lower(), "endereco16": f"{nwk:04x}",
+            "device_type": dtype, "device_type_text": DEVICE_TYPES.get(dtype, ""),
+            "parent": f"{parent:04x}"}
+
+
+def adc_mv(counts: int) -> int:
+    return round(counts * VREF_MV / 1023.0)
+
+
+def sample_frame(name: str, ieee: str, nwk: int, digital: dict, analog: dict, sensor_values: dict) -> dict:
+    """Mesmo formato que o ZigBee.js emitia em updateSamples."""
+    ports = {k: adc_mv(v) for k, v in analog.items() if k.startswith("AD")}
+    sv = {**{k: v for k, v in ports.items()}, **sensor_values}
+    return {"ni": name or "", "endereco64": ieee.lower(), "endereco16": f"{nwk:04x}", "numSamples": 1,
+            "digitalPorts": dict(digital), "analogPorts": ports, "sensorValues": sv}
+
+
+class DashboardBridge:
+    """Traduz comandos do navegador em ações no XBee e guarda o estado para repor ao reconectar."""
+
+    def __init__(self, gw):
+        self.gw = gw
+        self.hub = Hub()
+        self.nodes: Dict[str, dict] = {}      # ieee(lower) -> linha da tabela
+        self.samples: Dict[str, dict] = {}    # ieee(lower) -> último frame de amostra
+        self._nd_lock = threading.Lock()
+
+    # ---------- do gateway para o navegador ----------
+    def on_rx(self, fr: xb.Frame) -> None:
+        self.hub.emit("update", hex_log("rx", bytes([fr.type]) + fr.data))
+
+    def on_tx(self, raw: bytes) -> None:
+        self.hub.emit("update", hex_log("tx", raw))
+
+    def publish_node(self, row: dict) -> None:
+        self.nodes[row["endereco64"]] = row
+        self.hub.emit("updateTable", {"row": row})
+
+    def publish_sample(self, frame: dict) -> None:
+        self.samples[frame["endereco64"]] = frame
+        self.hub.emit("updateSamples", {"frame": frame})
+
+    # ---------- do navegador para o gateway ----------
+    def handle(self, event: str, data: Optional[dict]) -> dict:
+        data = data or {}
+        if event == "conectar":
+            return self._conectar(data)
+        if event == "atCommand":
+            return self._at_command(data)
+        if event == "remote_at_command_req":
+            return self._remote_at(data)
+        if event == "getSerialPorts":
+            return {"ok": True}
+        return {"ok": False, "erro": f"evento desconhecido: {event}"}
+
+    def _conectar(self, d: dict) -> dict:
+        cfg = self.gw.cfg
+        wanted = f"{d.get('porta')}@{d.get('baudrate')}"
+        have = f"{cfg['serial_port']}@{cfg['baudrate']}"
+        estado = "conectada" if self.gw.link.connected else "DESCONECTADA (veja o painel /admin)"
+        txt = f"Gateway mantém a serial {have} ({estado})."
+        if wanted != have:
+            txt += f" A seleção {wanted} foi ignorada: porta e velocidade são definidas no /admin."
+        self.hub.emit("update", msg_log(txt))
+        for row in self.nodes.values():            # repõe o estado para quem acabou de abrir a tela
+            self.hub.emit("updateTable", {"row": row})
+        for fr in self.samples.values():
+            self.hub.emit("updateSamples", {"frame": fr})
+        return {"ok": True, "serial": self.gw.link.connected}
+
+    def _at_command(self, d: dict) -> dict:
+        if d.get("comando") != "ATND":
+            return {"ok": False, "erro": "somente ATND é suportado"}
+        if not self.gw.link.connected:
+            self.hub.emit("update", msg_log("Serial desconectada: não foi possível pesquisar nós."))
+            return {"ok": False, "erro": "serial desconectada"}
+        threading.Thread(target=self._discover, name="nd", daemon=True).start()
+        return {"ok": True}
+
+    def _discover(self) -> None:
+        if not self._nd_lock.acquire(blocking=False):
+            return  # já há uma pesquisa em andamento
+        try:
+            self.hub.emit("update", msg_log("Pesquisando nós (ATND)… aguarde alguns segundos."))
+            def on_node(n):
+                self.publish_node(node_row(n["ieee"], int(n["nwk"], 16), n["nome"], n["parent"], n["device_type"]))
+                self.gw._seen(n["ieee"], n["nome"], int(n["nwk"], 16))
+
+            nodes = self.gw.link.discover_nodes(on_node=on_node)
+            self.hub.emit("update", msg_log(f"Pesquisa concluída: {len(nodes)} nó(s)."))
+        except Exception as e:
+            log.exception("Falha no ND")
+            self.hub.emit("update", msg_log(f"Erro na pesquisa: {e}"))
+        finally:
+            self._nd_lock.release()
+
+    def _remote_at(self, d: dict) -> dict:
+        try:
+            dest = str(d["destination64"])
+            cmd = str(d["command"])
+            param = bytes(int(x) & 0xFF for x in (d.get("parameter") or []))
+            self.gw.link.remote_at(dest, cmd, param)
+            return {"ok": True}
+        except Exception as e:
+            self.hub.emit("update", msg_log(f"Erro no comando remoto: {e}"))
+            return {"ok": False, "erro": str(e)}

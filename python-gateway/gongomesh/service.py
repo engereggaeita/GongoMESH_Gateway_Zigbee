@@ -8,6 +8,7 @@ from typing import Optional
 from . import config as C
 from . import sensors
 from . import xbee_api as xb
+from .dashboard import DashboardBridge, node_row, sample_frame
 from .link import XBeeLink
 from .sirineo import Outbox
 
@@ -25,13 +26,15 @@ class Gateway:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._hb_thread: Optional[threading.Thread] = None
+        self.bridge = DashboardBridge(self)
         self.link: XBeeLink = (link_factory or self._default_link)()
         self.outbox: Outbox = (outbox_factory or self._default_outbox)()
 
     # ---------- fábricas ----------
     def _default_link(self) -> XBeeLink:
         c = self.cfg
-        return XBeeLink(c["serial_port"], c["baudrate"], c["api_escaped"], on_frame=self.on_frame)
+        return XBeeLink(c["serial_port"], c["baudrate"], c["api_escaped"],
+                        on_frame=self.on_frame, on_tx=self.bridge.on_tx)
 
     def _default_outbox(self) -> Outbox:
         import os
@@ -63,9 +66,11 @@ class Gateway:
 
     # ---------- tratamento de frames ----------
     def on_frame(self, fr: xb.Frame) -> None:
+        self.bridge.on_rx(fr)
         if fr.type == xb.IO_SAMPLE:
             s = xb.parse_io_sample(fr)
             if s:
+                self._publish_sample(s)
                 self._handle_values(s.ieee, sensors_raw=s.analog, digital=s.digital, nwk=s.nwk)
         elif fr.type == xb.RECEIVE_PACKET:
             p = xb.parse_receive_packet(fr)
@@ -75,8 +80,21 @@ class Gateway:
             n = xb.parse_node_ident(fr)
             if n:
                 self._seen(n.ieee, n.name, n.nwk)
+                self.bridge.publish_node(node_row(n.ieee, n.nwk, n.name, n.parent, n.device_type))
         elif fr.type == xb.MODEM_STATUS and fr.data:
             self.event(f"Modem status: 0x{fr.data[0]:02X}")
+
+    def _publish_sample(self, s: xb.IoSample) -> None:
+        """Entrega a amostra ao Dashboard no formato antigo (sensorValues.temperature etc.)."""
+        dev = C.find_device(C.load_devices(), s.ieee) or C.DEFAULT_DEVICE
+        vals = sensors.decode_io(s.analog, dev)
+        sv = {}
+        if "temperature" in vals:
+            sv["temperature"] = vals["temperature"]
+        if "humidity" in vals:
+            sv["relativeHumidity"] = vals["humidity"]
+        name = dev["nome"] if dev is not C.DEFAULT_DEVICE else ""
+        self.bridge.publish_sample(sample_frame(name, s.ieee, s.nwk, s.digital, s.analog, sv))
 
     def _seen(self, ieee: str, name: str = "", nwk: int = 0) -> None:
         if C.find_device(C.load_devices(), ieee) is None:

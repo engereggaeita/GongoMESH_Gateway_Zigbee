@@ -11,9 +11,11 @@ log = logging.getLogger("gongomesh.link")
 
 class XBeeLink:
     def __init__(self, port: str, baud: int, escaped: bool = False,
-                 on_frame: Optional[Callable[[xb.Frame], None]] = None, serial_factory=None):
+                 on_frame: Optional[Callable[[xb.Frame], None]] = None, serial_factory=None,
+                 on_tx: Optional[Callable[[bytes], None]] = None):
         self.port, self.baud, self.escaped = port, baud, escaped
         self.on_frame = on_frame
+        self.on_tx = on_tx
         self._factory = serial_factory
         self._ser = None
         self._reader = xb.FrameReader(escaped)
@@ -88,6 +90,14 @@ class XBeeLink:
                 if slot is not None:
                     slot["responses"].append(resp)
                     slot["event"].set()
+                    cb = slot.get("cb")
+                else:
+                    cb = None
+            if cb:
+                try:
+                    cb(resp)
+                except Exception:
+                    log.exception("Falha no callback de resposta AT")
         if self.on_frame:
             try:
                 self.on_frame(fr)
@@ -99,17 +109,17 @@ class XBeeLink:
         self._fid = self._fid % 255 + 1
         return self._fid
 
-    def at(self, cmd: str, param: bytes = b"", timeout: float = 2.0, collect: float = 0.0) -> List[xb.AtResponse]:
+    def at(self, cmd: str, param: bytes = b"", timeout: float = 2.0, collect: float = 0.0,
+           on_response: Optional[Callable[[xb.AtResponse], None]] = None) -> List[xb.AtResponse]:
         """Envia um comando AT e aguarda resposta(s). `collect` > 0 aguarda mais tempo (ex.: ND)."""
         if not self._ser:
             raise ConnectionError("Serial não conectada.")
         fid = self._next_id()
-        slot = {"event": threading.Event(), "responses": []}
+        slot = {"event": threading.Event(), "responses": [], "cb": on_response}
         with self._pending_lock:
             self._pending[fid] = slot
         try:
-            with self._write_lock:
-                self._ser.write(xb.at_command(cmd, param, fid, self.escaped))
+            self._write(xb.at_command(cmd, param, fid, self.escaped))
             slot["event"].wait(timeout)
             if collect:
                 time.sleep(collect)
@@ -117,6 +127,21 @@ class XBeeLink:
         finally:
             with self._pending_lock:
                 self._pending.pop(fid, None)
+
+    def _write(self, data: bytes) -> None:
+        if not self._ser:
+            raise ConnectionError("Serial não conectada.")
+        with self._write_lock:
+            self._ser.write(data)
+        if self.on_tx:
+            try:
+                self.on_tx(data)
+            except Exception:
+                log.exception("Falha no hook de TX")
+
+    def remote_at(self, dest64: str, cmd: str, param: bytes = b"") -> None:
+        """Envia AT remoto (sem aguardar resposta; ela chega como frame 0x97)."""
+        self._write(xb.remote_at_command(dest64, cmd, param, self._next_id(), escaped=self.escaped))
 
     def at_value(self, cmd: str, param: bytes = b"") -> Optional[bytes]:
         r = self.at(cmd, param)
@@ -147,12 +172,24 @@ class XBeeLink:
             "my": hexv("MY"),
         }
 
-    def discover_nodes(self, wait: float = 8.0) -> List[dict]:
-        """ND via API: coleta todas as respostas durante `wait` segundos."""
-        resp = self.at("ND", timeout=0.1, collect=wait)
-        nodes = []
-        for r in resp:
+    def discover_nodes(self, wait: float = 8.0, on_node: Optional[Callable[[dict], None]] = None) -> List[dict]:
+        """ND via API: coleta as respostas durante `wait` s; `on_node` é chamado assim que cada nó responde."""
+        nodes: List[dict] = []
+
+        def to_dict(r):
             n = xb.parse_nd_response(r)
-            if n:
-                nodes.append({"ieee": n.ieee, "nwk": f"{n.nwk:04X}", "nome": n.name})
+            if not n:
+                return None
+            return {"ieee": n.ieee, "nwk": f"{n.nwk:04X}", "nome": n.name,
+                    "parent": n.parent, "device_type": n.device_type}
+
+        def cb(r):
+            d = to_dict(r)
+            if d and on_node:
+                on_node(d)
+
+        for r in self.at("ND", timeout=0.1, collect=wait, on_response=cb):
+            d = to_dict(r)
+            if d:
+                nodes.append(d)
         return nodes

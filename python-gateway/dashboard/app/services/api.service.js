@@ -10,13 +10,13 @@
         service.getPortas = function() {
             return $http({
                 method: 'GET',
-                url: 'http://localhost:3000/portas'
+                url: '/portas'
             });
         }
         service.executar = function() {
             return $http({
                 method: 'GET',
-                url: 'http://localhost/executar'
+                url: '/executar'
             });
         }
         return service;

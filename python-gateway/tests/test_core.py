@@ -216,7 +216,7 @@ class WebTests(unittest.TestCase):
             return r.status, r.read().decode()
 
     def test_pages_and_api(self):
-        st, html = self.get("/")
+        st, html = self.get("/admin")
         self.assertEqual(st, 200)
         self.assertIn("Sala1", html)
         self.assertNotIn("sneo_gw_test", html)           # token mascarado
@@ -226,7 +226,7 @@ class WebTests(unittest.TestCase):
 
     def test_xss_escaped(self):
         self.post("/device_add", {"ieee": "0013A20011112222", "nome": "%3Cscript%3Ex%3C%2Fscript%3E", "token": "t", "tipo": "sensor"})
-        _, html = self.get("/")
+        _, html = self.get("/admin")
         self.assertNotIn("<script>x", html)
         self.assertIn("&lt;script&gt;", html)
 
@@ -237,9 +237,171 @@ class WebTests(unittest.TestCase):
     def test_basic_auth(self):
         self.gw.cfg["web_user"], self.gw.cfg["web_password"] = "u", "p"
         with self.assertRaises(urllib.error.HTTPError) as cm:
-            self.get("/")
+            self.get("/admin")
         self.assertEqual(cm.exception.code, 401)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Dashboard (ponte com a interface Angular original)
+# ---------------------------------------------------------------------------
+import http.client
+
+
+class FakeLink2(FakeLink):
+    def __init__(self):
+        self.remote = []
+        self.nd_calls = 0
+
+    def remote_at(self, dest64, cmd, param=b""):
+        self.remote.append((dest64, cmd, param))
+
+    def discover_nodes(self, wait=8.0, on_node=None):
+        self.nd_calls += 1
+        nodes = [{"ieee": "0013A20040581A1E", "nwk": "3C56", "nome": "SalaTemp", "parent": 0x0000, "device_type": 2}]
+        for n in nodes:
+            if on_node:
+                on_node(n)
+        return nodes
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        C.CONFIG_PATH = os.path.join(self.tmp, "cfg.json")
+        C.DEVICES_PATH = os.path.join(self.tmp, "dev.json")
+        C.DATA_DIR = self.tmp
+        C.save_config({**C.DEFAULT_CONFIG, "token": "sneo_gw_test", "web_port": 0, "serial_port": "/dev/ttyTEST"})
+        C.save_devices([{"ieee": "13A20040581A1E", "nome": "Sala1", "tipo": "temperature",
+                         "token": "sneo_dev_abc", "adc_temp": "AD1", "adc_hum": "AD2"}])
+        self.gw = Gateway(link_factory=FakeLink2,
+                          outbox_factory=lambda: Outbox(os.path.join(self.tmp, "o.db"), lambda: "http://x", lambda: 1,
+                                                        poster=lambda u, p, t: (200, "ok")))
+        from gongomesh import web
+        self.srv = web.serve(self.gw)
+        self.port = self.srv.server_address[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.gw.outbox.stop()
+
+    def raw_get(self, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", path)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def emit(self, event, data=None):
+        body = json.dumps({"event": event, "data": data}).encode()
+        req = urllib.request.Request(self.base + "/socket/emit", data=body, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
+
+    def test_static_dashboard_files(self):
+        st, body = self.raw_get("/home.html")
+        self.assertEqual(st, 200)
+        self.assertIn(b"gm-socket.js", body)
+        self.assertNotIn(b"/socket.io/socket.io.js", body)
+        self.assertEqual(self.raw_get("/assets/js/gm-socket.js")[0], 200)
+        self.assertEqual(self.raw_get("/")[0], 200)  # index.html
+
+    def test_case_insensitive_assets(self):
+        # o projeto foi feito no Windows: CSS/HTML pedem logo.png e o arquivo é logo.PNG
+        self.assertEqual(self.raw_get("/assets/images/logo.png")[0], 200)
+        self.assertEqual(self.raw_get("/ASSETS/images/LOGO.png")[0], 200)
+
+    def test_no_path_traversal(self):
+        for p in ("/%2e%2e/gongomesh/config.py", "/..%2fconfig/gateway_config.example.json",
+                  "/assets/../../gongomesh/config.py", "/%2e%2e%2f%2e%2e%2fetc/passwd"):
+            self.assertEqual(self.raw_get(p)[0], 404, p)
+
+    def test_portas(self):
+        st, body = self.raw_get("/portas")
+        self.assertEqual(json.loads(body), {"portas": ["/dev/ttyTEST"]})
+
+    def test_sse_receives_sample_in_dashboard_format(self):
+        resp = urllib.request.urlopen(self.base + "/events", timeout=5)
+        self.assertTrue(resp.readline().startswith(b"retry"))      # já inscrito
+        resp.readline()
+        for fr in xb.FrameReader().feed(io_sample_frame()):
+            self.gw.on_frame(fr)
+        events = {}
+        for _ in range(10):
+            line = resp.readline().decode()
+            if line.startswith("data:"):
+                m = json.loads(line[5:])
+                events[m["e"]] = m["d"]
+            if "updateSamples" in events:
+                break
+        resp.close()
+        f = events["updateSamples"]["frame"]
+        self.assertEqual(f["ni"], "Sala1")
+        self.assertEqual(f["endereco64"], "0013a20040581a1e")        # minúsculo, como o Dashboard compara
+        self.assertEqual(f["sensorValues"]["temperature"], 20.4)
+        self.assertIn("relativeHumidity", f["sensorValues"])
+        self.assertEqual(f["sensorValues"]["AD1"], 704)             # mV (vref 1200)
+        self.assertIn("update", events)                              # console de frames recebidos
+        self.assertIn("#Frame recebido", events["update"]["frame"])
+
+    def test_conectar_replays_state_and_ignores_port(self):
+        for fr in xb.FrameReader().feed(io_sample_frame()):
+            self.gw.on_frame(fr)
+        q = self.gw.bridge.hub.subscribe()
+        self.assertTrue(self.emit("conectar", {"porta": "COM9", "baudrate": "115200"})["ok"])
+        got = []
+        while not q.empty():
+            got.append(q.get_nowait())
+        names = [e for e, _ in got]
+        self.assertIn("updateSamples", names)
+        msg = next(d for e, d in got if e == "update")["frame"]
+        self.assertIn("ignorada", msg)
+
+    def test_atnd_updates_table(self):
+        q = self.gw.bridge.hub.subscribe()
+        self.assertTrue(self.emit("atCommand", {"comando": "ATND"})["ok"])
+        deadline = time.time() + 3
+        row = None
+        while time.time() < deadline and row is None:
+            try:
+                e, d = q.get(timeout=0.5)
+                if e == "updateTable":
+                    row = d["row"]
+            except Exception:
+                pass
+        self.assertIsNotNone(row)
+        self.assertEqual(row["ni"], "SalaTemp")
+        self.assertEqual(row["endereco64"], "0013a20040581a1e")
+        self.assertEqual(row["device_type_text"], "End Device")
+
+    def test_remote_at_from_dashboard(self):
+        r = self.emit("remote_at_command_req", {"destination64": "0013a20040581a1e", "command": "D4", "parameter": [5]})
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.gw.link.remote, [("0013a20040581a1e", "D4", b"\x05")])
+
+    def test_unknown_event_and_bad_input(self):
+        self.assertFalse(self.emit("nada")["ok"])
+        self.assertFalse(self.emit("remote_at_command_req", {"command": "D4"})["ok"])
+
+
+class RemoteAtFrameTests(unittest.TestCase):
+    def test_frame_layout_and_checksum(self):
+        f = xb.remote_at_command("0013A20040581A1E", "D4", b"\x05", frame_id=7)
+        fr = xb.FrameReader().feed(f)[0]
+        self.assertEqual(fr.type, xb.REMOTE_AT_COMMAND)
+        d = fr.data
+        self.assertEqual(d[0], 7)
+        self.assertEqual(d[1:9].hex().upper(), "0013A20040581A1E")
+        self.assertEqual(d[9:11], b"\xFF\xFE")
+        self.assertEqual(d[11], 0x02)
+        self.assertEqual(d[12:14], b"D4")
+        self.assertEqual(d[14:], b"\x05")
+
+    def test_nd_response_has_parent_and_type(self):
+        val = ((0x3C56).to_bytes(2, "big") + bytes.fromhex("0013A20040581A1E") + b"NODE1\x00"
+               + (0x0000).to_bytes(2, "big") + b"\x02" + b"\x00" + b"\xC1\x05" + b"\x10\x1E")
+        n = xb.parse_nd_response(xb.AtResponse(1, "ND", 0, val))
+        self.assertEqual((n.name, n.parent, n.device_type), ("NODE1", 0, 2))

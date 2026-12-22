@@ -51,6 +51,23 @@ def at_command(cmd: str, param: bytes = b"", frame_id: int = 1, escaped: bool = 
     return build_frame(bytes([AT_COMMAND, frame_id]) + cmd.upper().encode() + param, escaped)
 
 
+REMOTE_AT_COMMAND = 0x17
+
+
+def remote_at_command(dest64: str, cmd: str, param: bytes = b"", frame_id: int = 1,
+                      dest16: int = 0xFFFE, apply: bool = True, escaped: bool = False) -> bytes:
+    """Frame 0x17 (Remote AT Command Request) — usado para ligar/desligar pinos de um nó remoto."""
+    if len(cmd) != 2:
+        raise ValueError("Comando AT deve ter 2 caracteres.")
+    addr = bytes.fromhex(dest64.replace("0x", "").zfill(16))
+    if len(addr) != 8:
+        raise ValueError("Endereço de 64 bits inválido.")
+    opts = 0x02 if apply else 0x00  # 0x02 = aplicar mudanças imediatamente
+    payload = (bytes([REMOTE_AT_COMMAND, frame_id]) + addr + dest16.to_bytes(2, "big")
+               + bytes([opts]) + cmd.upper().encode() + param)
+    return build_frame(payload, escaped)
+
+
 @dataclass
 class Frame:
     type: int
@@ -200,6 +217,8 @@ class NodeIdent:
     ieee: str
     nwk: int
     name: str
+    parent: int = 0xFFFE
+    device_type: int = -1   # 0 coordenador, 1 roteador, 2 end device
 
 
 def parse_node_ident(f: Frame) -> Optional[NodeIdent]:
@@ -220,5 +239,9 @@ def parse_nd_response(r: AtResponse) -> Optional[NodeIdent]:
         return None
     nwk = int.from_bytes(v[0:2], "big")
     ieee = v[2:10].hex().upper()
-    name = v[10:].split(b"\x00")[0].decode(errors="replace")
-    return NodeIdent(ieee, nwk, name)
+    raw_name = v[10:].split(b"\x00")[0]
+    name = raw_name.decode(errors="replace")
+    rest = v[10 + len(raw_name) + 1:]  # parent(2) type(1) status(1) profile(2) manuf(2)
+    parent = int.from_bytes(rest[0:2], "big") if len(rest) >= 2 else 0xFFFE
+    dtype = rest[2] if len(rest) >= 3 else -1
+    return NodeIdent(ieee, nwk, name, parent, dtype)

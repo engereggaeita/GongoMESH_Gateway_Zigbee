@@ -175,7 +175,7 @@
         $scope.changeConnect = function(isConnect) {
             if (isConnect == true) {
                 if ($scope.porta != null && $scope.baudrate != null) {
-                    $scope.socket = io.connect('http://localhost:3000');
+                    $scope.socket = io.connect();
                     $scope.bytesRecebidos = '';
 
                     $scope.socket.on('update', function(dados) {
@@ -191,7 +191,11 @@
                     $scope.socket.on('updateTable', function(dados) {
                         $scope.$apply(function() {
                             var row = dados.row;
-                            $scope.rowTable.push(row);
+                            var achou = false;
+                            for (var i = 0; i < $scope.rowTable.length; i++) {
+                                if ($scope.rowTable[i].endereco64 == row.endereco64) { $scope.rowTable[i] = row; achou = true; break; }
+                            }
+                            if (!achou) { $scope.rowTable.push(row); }
                             //sessionStorage.setItem('devices', $scope.rowTable);
                         });
                     });
@@ -205,7 +209,7 @@
                                     digitalSample.digitalPorts.DIO10 == 1 &
                                     digitalSample.digitalPorts.DIO4 == 1 &
                                     digitalSample.digitalPorts.DIO7 == 1) {
-                                    Console.log("botoes desligados...");
+                                    console.log("botoes desligados...");
                                 } else {
                                     $scope.digitalSamples.push(digitalSample);
                                 }
@@ -230,7 +234,7 @@
                                         digitalSample.digitalPorts.DIO10 == 1 &
                                         digitalSample.digitalPorts.DIO4 == 1 &
                                         digitalSample.digitalPorts.DIO7 == 1) {
-                                        Console.log("botoes desligados...");
+                                        console.log("botoes desligados...");
                                     } else {
                                         $scope.digitalSamples.push(digitalSample);
                                     }

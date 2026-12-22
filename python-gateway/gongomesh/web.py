@@ -3,7 +3,9 @@ import base64
 import hmac
 import html
 import json
+import mimetypes
 import os
+import queue
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +16,7 @@ from . import provision
 
 esc = html.escape
 LOGO = os.path.join(C.BASE, "logo.png")
+DASHBOARD_DIR = os.path.join(C.BASE, "dashboard")
 
 CSS = """
 :root{--bg:#0a0c10;--p:#12161f;--p2:#181e2a;--b:#232c3d;--g:#00c853;--gd:#009624;--y:#ffb300;--t:#e6edf3;--m:#8b949e}
@@ -38,6 +41,26 @@ form.inline{display:inline}
 """
 
 
+def _find_ignorecase(root: str, rel: str):
+    """Resolve `rel` dentro de `root` sem diferenciar maiúsculas/minúsculas (Linux x Windows)."""
+    cur = root
+    for part in rel.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            return None
+        try:
+            names = os.listdir(cur)
+        except OSError:
+            return None
+        match = next((n for n in names if n.lower() == part.lower()), None)
+        if match is None:
+            return None
+        cur = os.path.join(cur, match)
+    cur = os.path.realpath(cur)
+    return cur if (cur == root or cur.startswith(root + os.sep)) else None
+
+
 def mask(tok: str) -> str:
     return (tok[:10] + "…" + tok[-4:]) if tok and len(tok) > 16 else ("(vazio)" if not tok else "***")
 
@@ -48,7 +71,7 @@ def page(gw, body: str, msg: str = "") -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="15">
 <title>GongoMESH Gateway</title><style>{CSS}</style></head><body>
 <div class="top"><div>{logo}<h1 style="display:inline">GongoMESH <span>Zigbee Gateway</span> <small style="color:var(--m)">v{__version__}</small></h1></div>
-<div class="pill on">PAN {esc(gw.cfg['pan_id'])} • CH {esc(str(gw.cfg['channel']))}</div></div>
+<div><a href="/home.html" style="color:var(--g);margin-right:14px">← Dashboard</a><span class="pill on">PAN {esc(gw.cfg['pan_id'])} • CH {esc(str(gw.cfg['channel']))}</span></div></div>
 <div class="wrap">{('<div class="card">' + msg + '</div>') if msg else ''}{body}</div></body></html>"""
 
 
@@ -70,7 +93,7 @@ def render_home(gw, msg: str = "", adopt: str = "") -> str:
     disc = ""
     for d in list(gw.discovered.values()):
         disc += (f"<tr><td><code>{esc(d['ieee'])}</code></td><td>{esc(d['nome'])}</td><td>{esc(d['visto'])}</td>"
-                 f"<td><form class='inline' method='GET' action='/'><button class='s' style='margin:0;padding:5px 9px' "
+                 f"<td><form class='inline' method='GET' action='/admin'><button class='s' style='margin:0;padding:5px 9px' "
                  f"name='adopt' value='{esc(d['ieee'])}'>Cadastrar</button></form></td></tr>")
     disc = disc or "<tr><td colspan=4>Nenhum nó novo visto. Use “Descobrir nós”.</td></tr>"
     ev = "\n".join(f"{e['ts']} [{e['level']}] {esc(e['msg'])}" for e in list(gw.events)[:40])
@@ -147,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(401, "Autenticação necessária", headers={"WWW-Authenticate": 'Basic realm="GongoMESH"'})
 
     def _redirect(self):
-        self._send(303, "", headers={"Location": "/"})
+        self._send(303, "", headers={"Location": "/admin"})
 
     # ---- GET ----
     def do_GET(self):
@@ -168,8 +191,52 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/healthz":
             ok = gw.link.connected
             return self._send(200 if ok else 503, "ok" if ok else "serial desconectada", "text/plain")
-        adopt = C.normalize_ieee(q["adopt"][0]) if "adopt" in q else ""
-        self._send(200, render_home(gw, adopt=adopt))
+        if u.path == "/portas":   # o Dashboard lista as portas daqui; o gateway só tem a sua
+            return self._send(200, json.dumps({"portas": [gw.cfg["serial_port"]]}), "application/json")
+        if u.path == "/events":
+            return self._sse()
+        if u.path == "/admin":
+            adopt = C.normalize_ieee(q["adopt"][0]) if "adopt" in q else ""
+            return self._send(200, render_home(gw, adopt=adopt))
+        return self._static(u.path)
+
+    # ---- Dashboard: arquivos estáticos e eventos em tempo real ----
+    def _static(self, url_path: str):
+        root = os.path.realpath(self.gw.cfg.get("dashboard_dir") or DASHBOARD_DIR)
+        rel = urllib.parse.unquote(url_path).lstrip("/") or "index.html"
+        full = os.path.realpath(os.path.join(root, rel))
+        if not os.path.isfile(full):
+            full = _find_ignorecase(root, rel) or full   # o Dashboard foi feito no Windows: logo.png == logo.PNG
+        if not (full == root or full.startswith(root + os.sep)) or not os.path.isfile(full):
+            return self._send(404, "Não encontrado", "text/plain; charset=utf-8")
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        with open(full, "rb") as f:
+            self._send(200, f.read(), ctype, {"Cache-Control": "no-cache"})
+
+    def _sse(self):
+        hub = self.gw.bridge.hub
+        q = hub.subscribe()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.wfile.write(b"retry: 3000\n\n")
+            while True:
+                try:
+                    event, data = q.get(timeout=15)
+                    payload = json.dumps({"e": event, "d": data}, ensure_ascii=False)
+                    self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")   # mantém a conexão viva e detecta cliente que saiu
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            hub.unsubscribe(q)
 
     # ---- POST ----
     def do_POST(self):
@@ -177,7 +244,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._deny()
         gw = self.gw
         n = int(self.headers.get("Content-Length", 0) or 0)
-        p = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(min(n, 65536)).decode("utf-8")).items()}
+        raw_body = self.rfile.read(min(n, 65536)).decode("utf-8")
+        if self.path == "/socket/emit":
+            try:
+                msg = json.loads(raw_body or "{}")
+                res = gw.bridge.handle(str(msg.get("event", "")), msg.get("data"))
+            except Exception as e:
+                res = {"ok": False, "erro": str(e)}
+            return self._send(200, json.dumps(res), "application/json")
+        p = {k: v[0] for k, v in urllib.parse.parse_qs(raw_body).items()}
         try:
             if self.path == "/save":
                 cfg = C.load_config()
