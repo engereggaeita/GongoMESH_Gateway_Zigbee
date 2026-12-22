@@ -61,6 +61,23 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 - Botão **Admin SiriNEO** na barra superior. O servidor aceita `logo.png` = `logo.PNG` (o projeto foi feito no Windows).
 - A pasta `node-ui/` fica só como histórico do projeto Node.
 
+## O que vai para a SiriNEO Things
+Um `POST` em JSON por amostra de cada nó cadastrado, com `token`, `gateway`, `zigbee_ieee`, `nome`, `pan_id` e as leituras abaixo. Sem leitura, o campo não vai.
+
+| Campo | Valor | De onde vem |
+|---|---|---|
+| `temperature` | °C | canal `adc_temp` do cadastro (TMP36 no AD3) |
+| `humidity` | % | canal `adc_hum` do cadastro, se houver sensor |
+| `luminosity_pct` | 0 a 100, relativo | LDR, AD2 |
+| `pot1_pct`, `pot2_pct` | 0 a 100 | AD1 e AD0 |
+| `relay1` a `relay4` | 1 ligado, 0 desligado | HK1 (pino 7), HK2 (pino 6), HK3 (pino 12), HK4 (pino 11), só no modo saída |
+| `button1` a `button4` | 1 pressionado, 0 solto | PB-1 (pino 7), PB-2 (pino 6), PB-3 (pino 11), PB-4 (pino 12), só no modo entrada |
+| `battery_v`, `battery_pct` | V e % | quando o nó envia a alimentação |
+
+- Relé e botão usam o mesmo pino: o gateway lê o modo do nó sozinho e, até conseguir, deixa os dois de fora.
+- Relé acionado pelo painel é enviado na hora, em um pacote só com ele. Mudança de botão não espera o intervalo mínimo do cadastro.
+- Para trocar nomes, em `config/gateway_config.json`: `"telemetria_campos": {"luminosity_pct": "luz", "pot2_pct": ""}`. Vazio deixa de enviar.
+
 ## Testes
     python3 -m unittest discover -s tests -v
 

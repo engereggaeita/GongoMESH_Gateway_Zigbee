@@ -334,7 +334,7 @@
   // para nunca apagar o que alguém está digitando.
   const TIPOS = { temperature: 'Temperatura/Umidade', button: 'Botão', sensor: 'Sensor', actuator: 'Atuador' };
   const INFO = { ieee: 'Endereço 64 bits', nome: 'Nome', pan_id: 'PAN ID', canal: 'Canal', associacao: 'Associação', firmware: 'Firmware', api_mode: 'Modo API', coordenador: 'Coordenador', join_time: 'Tempo de entrada', scan_channels: 'Canais de busca', my: 'MY' };
-  const LEITURAS = { temperature: ['Temperatura', ' °C'], humidity: ['Umidade', ' %'], battery_pct: ['Bateria', ' %'], button: ['Botão', ''], texto: ['Texto', ''] };
+  const LEITURAS = { temperature: ['Temperatura', ' °C'], humidity: ['Umidade', ' %'], luminosity_pct: ['Luz', ' %'], pot1_pct: ['Potenciômetro 1', ' %'], pot2_pct: ['Potenciômetro 2', ' %'], battery_pct: ['Bateria', ' %'], button: ['Botão', ''], texto: ['Texto', ''] };
   const pares = (l) => `<dl class="pares">${l.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   const texto = (n, rotulo, valor, extra) => `<label class="campo">${rotulo}<input type="text" name="${n}" value="${esc(valor)}" autocomplete="off" spellcheck="false" ${extra || ''}></label>`;
   const acao = (nome, icone, rotulo, cls) => `<button type="button" class="btn ${cls || ''}" data-admin="${nome}" ${S.admAcao ? 'disabled' : ''}>${S.admAcao === nome ? ic('f2f1', 'gira') + 'Aguarde…' : ic(icone) + rotulo}</button>`;

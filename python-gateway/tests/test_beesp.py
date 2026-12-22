@@ -145,6 +145,61 @@ class TelemetriaTests(Base):
         self.assertAlmostEqual(enviados[0]["temperature"], 24, delta=1.5)
         self.assertNotIn("humidity", enviados[0])
 
+    def amostra(self, enviados, no=None):
+        enviados.clear()
+        self.serial.envia_amostra(no or self.xb3)
+        fim = time.time() + 2
+        while not enviados and time.time() < fim:
+            time.sleep(0.01)
+        return enviados[0] if enviados else None
+
+    def cadastrar(self, **k):
+        C.save_devices([{"ieee": A, "nome": "NO3", "token": "t", **k}])
+        enviados = []
+        self.gw.outbox.enqueue = enviados.append
+        return enviados
+
+    def test_todas_as_leituras_da_placa(self):
+        enviados = self.cadastrar()
+        self.cfg.configurar(A, {"pinos": {"D0": "analogico", "D1": "analogico", "D2": "analogico", "D3": "analogico",
+                                          "P1": "saida", "P0": "entrada", "D7": "saida", "D4": "entrada"}, "ir_ms": 0})
+        self.cfg.saida(A, "D7", True)
+        self.assertEqual({k: v for k, v in enviados[0].items() if k not in ("token", "gateway", "zigbee_ieee", "nome", "pan_id")}, {"relay3": 1})
+        self.xb3.pressionado = {"D4"}
+        p, tela = self.amostra(enviados), self.gw.bridge.samples[A]["beesp"]
+        self.assertEqual([p.get(k) for k in ("relay1", "relay2", "relay3", "relay4", "button1", "button2", "button3", "button4")],
+                         [0, None, 1, None, None, 0, 1, None])
+        self.assertEqual((p["pot1_pct"], p["pot2_pct"], p["luminosity_pct"]), tuple(tela[c]["valor"] for c in ("D1", "D0", "D2")))
+
+    def test_modo_desconhecido_fica_de_fora_ate_o_gateway_ler_o_no(self):
+        enviados = self.cadastrar()
+        self.xb3.r["D4"] = b"\x05"
+        p = self.amostra(enviados)
+        self.assertFalse([k for k in p if k.startswith(("relay", "button"))])
+        fim = time.time() + 5
+        while A not in self.cfg.configs and time.time() < fim:
+            time.sleep(0.01)
+        self.assertEqual(self.amostra(enviados)["relay4"], 1)
+
+    def test_botao_nao_espera_o_intervalo_minimo(self):
+        enviados = self.cadastrar(min_interval_s=60)
+        self.cfg.configurar(A, {"pinos": {"D4": "entrada"}, "ir_ms": 0})
+        self.assertEqual(self.amostra(enviados)["button3"], 0)
+        self.xb3.pressionado = {"D4"}
+        self.assertEqual(self.amostra(enviados)["button3"], 1)
+        self.xb3.pressionado = set()
+        self.assertEqual(self.amostra(enviados)["button3"], 0)
+        self.assertIsNone(self.amostra(enviados))
+
+    def test_canal_de_outro_sensor_e_troca_de_nomes(self):
+        enviados = self.cadastrar(adc_hum="AD2")
+        self.gw.cfg["telemetria_campos"] = {"pot1_pct": "nivel", "pot2_pct": ""}
+        self.cfg.configurar(A, {"pinos": {"D0": "analogico", "D1": "analogico", "D2": "analogico"}, "ir_ms": 0})
+        p = self.amostra(enviados)
+        self.assertIn("humidity", p)
+        self.assertIn("nivel", p)
+        self.assertFalse({"luminosity_pct", "pot1_pct", "pot2_pct"} & set(p))
+
 
 class HttpTests(Base):
     def test_fluxo_e_estado(self):

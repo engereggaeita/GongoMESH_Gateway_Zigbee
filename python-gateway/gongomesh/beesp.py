@@ -6,13 +6,17 @@ divergem (LED2/LED4), vale a serigrafia da placa, que concorda com a lista de ju
 Comandos AT: manual Digi XBee 3 Zigbee (90001539).
 """
 import json
+import logging
 import os
 import threading
+import time
 from typing import Dict, List, Optional
 
 from . import config as C
 from . import sensors
 from . import xbee_api as xb
+
+log = logging.getLogger("gongomesh.beesp")
 
 DESLIGADO, SAIDA, ENTRADA, ANALOGICO, PWM = "desligado", "saida", "entrada", "analogico", "pwm"
 
@@ -36,6 +40,10 @@ PINOS: Dict[str, dict] = {
            "modos": [DESLIGADO, ANALOGICO]},
 }
 DIGITAIS = [c for c, p in PINOS.items() if "ic" in p]
+# nomes enviados à SiriNEO Things (config `telemetria_campos` troca sem mexer aqui)
+CAMPO_ANALOGICO = {"D2": "luminosity_pct", "D1": "pot1_pct", "D0": "pot2_pct"}      # a temperatura sai em sensors.py
+CAMPO_RELE = {"P1": "relay1", "P0": "relay2", "D7": "relay3", "D4": "relay4"}       # HK1 a HK4
+CAMPO_BOTAO = {"P1": "button1", "P0": "button2", "D4": "button3", "D7": "button4"}  # PB-1 a PB-4
 VALOR = {DESLIGADO: 0, ANALOGICO: 2, PWM: 2, ENTRADA: 3, SAIDA: 4}
 
 STATUS = {1: "o nó recusou o comando", 2: "este módulo não tem esse comando", 3: "este módulo não aceita esse valor",
@@ -89,6 +97,22 @@ def leituras(analog: Dict[str, int], vref_mv: int = VREF_S2) -> dict:
     return out
 
 
+def telemetria(analog: Dict[str, int], digital: Dict[str, int], cfg: Optional[dict], ocupados=()) -> dict:
+    """Campos da placa para a plataforma. Sem saber o modo do pino, relé e botão ficam de fora.
+
+    `ocupados`: canais que o cadastro do nó usa para outro sensor.
+    """
+    livres = {a: n for a, n in analog.items() if a not in ocupados}
+    out = {CAMPO_ANALOGICO[c]: r["valor"] for c, r in leituras(livres).items() if c in CAMPO_ANALOGICO}
+    for c in DIGITAIS:
+        v, modo = digital.get(PINOS[c]["dio"]), cfg["pinos"][c]["modo"] if cfg else None
+        if v is not None and modo == SAIDA:
+            out[CAMPO_RELE[c]] = int(v)
+        elif v is not None and modo == ENTRADA:
+            out[CAMPO_BOTAO[c]] = 1 - int(v)                  # o botão leva o pino a zero
+    return out
+
+
 class Configurador:
     """Lê e grava a configuração de um nó. Uma operação por vez, para não embaralhar a rede."""
 
@@ -104,6 +128,8 @@ class Configurador:
         except (OSError, ValueError, TypeError, AttributeError):
             self._refs = {}
         self._lock = threading.Lock()
+        self._lendo_sozinho = threading.Lock()
+        self._proxima: Dict[str, float] = {}   # ieee -> quando tentar de novo, se o nó não respondeu
 
     # ---------- base ----------
     def _cmd(self, ieee: str, cmd: str, param: bytes = b"", apply: bool = True, opcional: bool = False):
@@ -120,7 +146,7 @@ class Configurador:
     def _exclusivo(self):
         if not self.gw.link.connected:
             raise ErroNo("O gateway está sem comunicação com o coordenador XBee.")
-        if not self._lock.acquire(timeout=1):
+        if not self._lock.acquire(timeout=5):
             raise ErroNo("Outra configuração está em andamento. Aguarde terminar.")
         return self._lock
 
@@ -198,6 +224,23 @@ class Configurador:
             return self._lido(ieee, self._ler(ieee))
         finally:
             lock.release()
+
+    def ler_se_faltar(self, ieee: str) -> None:
+        """Lê em segundo plano o modo dos pinos de um nó que está enviando, para saber o que é relé e o que é botão."""
+        ieee = ieee.lower()
+        if ieee in self.configs or time.monotonic() < self._proxima.get(ieee, 0) or not self._lendo_sozinho.acquire(blocking=False):
+            return
+        self._proxima[ieee] = time.monotonic() + 600
+
+        def ler():
+            try:
+                self.ler(ieee)
+                self._proxima.pop(ieee, None)
+            except Exception as e:
+                log.info("Modo dos pinos de %s ainda desconhecido: %s", ieee.upper(), e)
+            finally:
+                self._lendo_sozinho.release()
+        threading.Thread(target=ler, name="modo-pinos", daemon=True).start()
 
     # ---------- escrita ----------
     @staticmethod
@@ -291,6 +334,7 @@ class Configurador:
                 cfg["pinos"][cmd] = {"modo": SAIDA, "valor": valor}
                 self._brutos[ieee][cmd] = bytes([valor])
                 self._publica(ieee, cfg)
+            self.gw.enviar_rele(ieee, CAMPO_RELE[cmd], ligar)
             return {"ligado": ligar}
         finally:
             lock.release()

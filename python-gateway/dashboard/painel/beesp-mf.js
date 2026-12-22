@@ -52,7 +52,7 @@ window.TutorialBeesp = (function () {
     fmr: ['Jumper FMR', 117, 76, 28, 50, 'Coloca o ESP8266-01 em modo de gravação de firmware. Retire depois de gravar.', {}],
     j78: ['Jumpers J7 e J8', 88, 130, 90, 42, 'J7 liga o GPIO0 do ESP8266-01 à placa. J8 liga o GPIO2.', {}],
     tmp: ['Sensor de temperatura TMP36', 154, 72, 48, 58, 'Entrega 500 mV a 0 °C e mais 10 mV a cada grau. A 25 °C são 750 mV.', sens('D3')],
-    ldr: ['Sensor de luz LDR', 148, 129, 54, 46, 'A resistência muda com a luz. No painel do gateway a leitura já aparece como porcentagem de luz.', sens('D2')],
+    ldr: ['Sensor de luz LDR', 148, 129, 54, 46, 'A resistência muda com a luz. No painel do gateway a leitura já aparece como porcentagem de luz. No XBee 3, use AV=2: na referência de fábrica ele pode ficar parado em 0 %.', sens('D2')],
     cp: ['Jumpers dos sensores (CP)', 201, 154, 52, 100, 'De cima para baixo: l temperatura, m luz, n potenciômetro 1 e o potenciômetro 2.', {}],
     onsleep: ['LED On/Sleep', 199, 76, 20, 34, 'Aceso com o XBee acordado. Apaga quando ele dorme.', { XBee: 'pino 13', WROOMBEE: 'GPIO18' }],
     pot1: ['Potenciômetro 1', 295, 100, 98, 98, 'Linear, de 5 kΩ.', sens('D1')],
@@ -146,6 +146,7 @@ window.TutorialBeesp = (function () {
       at.push([c + (usa ? '=2' : '=0'), usa ? `${p.nome} como leitura analógica.` : `${p.nome} desligado.`]);
     });
     at.push(['IC=' + ic.toString(16).toUpperCase(), ic ? 'Avisa na hora quando um desses botões muda.' : 'Nenhum pino avisa mudança.']);
+    if (sensores.includes('D2')) { at.push(['AV=2', 'Só no XBee 3: referência na alimentação, para o LDR responder.']); alertas.push('O AV vale para os quatro canais analógicos. Com AV=2, as contagens dos potenciômetros e da temperatura mudam de escala: na conta, use a tensão lida com %V no lugar de 1250 mV.'); }
     if (sensores.length) at.push(['IR=3E8', 'Envia uma leitura a cada 1000 ms.']);
     at.push(['AC', 'Aplica.'], ['WR', 'Grava para valer depois de desligar.']);
     if (Object.values(uso).includes('pwm')) alertas.push('PWM pelo XBee só funciona nesta placa com o XBee 3. Retire J2 e J3 mesmo que use PWM em um LED só: relé não pode receber PWM.');
@@ -250,10 +251,14 @@ window.TutorialBeesp = (function () {
       <h2>3. Medir luz e temperatura</h2>
       <p>Jumpers l e m. Aplique Leitura analógica e escolha um intervalo de envio. O XBee entrega uma contagem de 0 a 1023, e a conta até a temperatura é esta:</p>
       ${codigo('tensão em mV = contagem × referência ÷ 1023\ntemperatura  = (tensão em mV − 500) ÷ 10\n\nXBee 3, referência de fábrica de 1250 mV, contagem 614:\n614 × 1250 ÷ 1023 = 750 mV  →  25 °C')}
-      <p>No XBee S2 a referência é de 1200 mV. O gateway lê a do seu módulo e faz a conta sozinho. Segure o TMP36 entre os dedos e cubra o LDR para ver os valores mudarem.</p>
+      <p>No XBee S2 a referência é de 1200 mV. Segure o TMP36 entre os dedos para ver a temperatura mudar.</p>
+      <p>O <strong>LDR</strong> pede outra referência no XBee 3. Com a de fábrica (<code>AV=0</code>, 1,25 V), a tensão dele pode passar do limite: a contagem para em 1023 e a tela mostra 0 % de luz, até com uma lanterna em cima. Mude para <code>AV=2</code>, que usa a tensão de alimentação do módulo. ${irPara('xbee', 'Configurar XBee')}</p>
+      ${nota('<strong>O AV vale para os quatro canais.</strong> Depois da troca, as contagens da temperatura e dos potenciômetros caem, embora nada tenha mudado na placa. Na conta, a referência passa a ser a alimentação real, lida com o comando <code>%V</code>, e não 3300 mV fixos.')}
+      ${codigo('XBee 3 com AV=2 e %V de 3000 mV, contagem 256:\n256 × 3000 ÷ 1023 = 751 mV  →  25,1 °C\n\nA mesma contagem, supondo 3300 mV:\n256 × 3300 ÷ 1023 = 826 mV  →  32,6 °C, erro de 7,5 °C')}
+      <p>A porcentagem de luz é relativa, não é medida em lux. Em um teste real com <code>AV=2</code>, a luz ambiente deu perto de 1 % e a lanterna levou a 66,6 %. Para acionar algo pela luz, veja os valores do seu local e escolha o limite a partir deles.</p>
       <p>${irPara('analogica', 'Leitura analógica')}</p>
       <h2>4. Ler os potenciômetros</h2>
-      <p>Jumpers n e o. Gire devagar. Se a leitura chegar a 100% antes do fim do giro, a tensão passou da referência do conversor. No XBee 3, <code>AV=2</code> muda a referência para a tensão de alimentação e aproveita o giro inteiro, mas a temperatura fica com menos precisão.</p>
+      <p>Jumpers n e o. Gire devagar. Se a leitura chegar a 100 % antes do fim do giro, a tensão passou da referência do conversor. O <code>AV=2</code> da prática anterior também resolve isso. Em troca, cada passo da contagem vale mais milivolts, e a temperatura muda em degraus de cerca de 0,3 °C.</p>
       <h2>5. Variar o brilho de um LED</h2>
       <p>Só com XBee 3. Jumpers b e e, <strong>sem J2 e J3</strong>. Aplique Saída PWM e mova o controle do LED1 ou do LED7. O valor enviado em <code>M0</code> ou <code>M1</code> vai de <code>0</code> a <code>3FF</code>.</p>
       <p>${irPara('pwm', 'Saída PWM')}</p>
@@ -354,7 +359,8 @@ void loop() {
         ['Nem o LED acende', 'O jumper da linha (b, c, d ou e) e a função do pino, que precisa ser saída.'],
         ['O botão não responde', 'O jumper (f, g, h ou i), o pino em 3 e o bit dele no <code>IC</code>. Retire o jumper do LED da mesma linha.'],
         ['O relé vibra', 'O pino está em PWM com J2 ou J3 no lugar. Desligue e retire os dois.'],
-        ['A temperatura vem absurda', 'O jumper l e a referência do conversor. O TMP36 está no AD3; no AD2 está o LDR.'],
+        ['A temperatura vem absurda', 'O jumper l e a referência do conversor. Se o <code>AV</code> mudou, a conta precisa mudar junto: com <code>AV=2</code>, use a tensão do <code>%V</code>. O TMP36 está no AD3; no AD2 está o LDR.'],
+        ['A luz fica em 0 %, até com lanterna', 'Veja a contagem. Se estiver parada em 1023 em um XBee 3 com <code>AV=0</code>, a tensão do LDR passou de 1,25 V. Mude para <code>AV=2</code>. Aconteceu em uma placa real, e a leitura passou a responder. Se continuar parada, confira o jumper m.'],
         ['A pesquisa não acha o nó', 'Primeiro a antena, nos dois lados, e o encaixe do módulo. Siga o roteiro abaixo.'],
         ['O XBee reinicia ou não liga', 'A chave do buzzer deve ficar em ubuzzer-off. Confira também o encaixe no soquete.'],
         ['O WROOMBEE lê zero nos sensores', 'O Wi-Fi está ligado. Os quatro sensores usam o ADC2.'],

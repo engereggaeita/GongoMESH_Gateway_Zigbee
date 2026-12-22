@@ -88,7 +88,7 @@ window.TeoriaZigbee = (function () {
 
   // ---------- estado dos exercícios ----------
   const E = { cap: ler('gm-teoria') || 'p1', topo: 'malha', off: {}, sc: 0x7FFF, canal: 22, mask: 'ana', bits: { ic: 0x0C90, dig: 0x0C90, ana: 0x0F, pr: 0xFFFF },
-    adc: 614, vref: 1250, intervalo: 60, frame: '', campo: 0, passo: 0, ref: '' };
+    adc: 614, vref: 1250, av2: false, vdd: 3300, intervalo: 60, frame: '', campo: 0, passo: 0, ref: '' };
 
   // ---------- topologias ----------
   // nó: [tipo, x, y]; lig: caminhos de rádio; o sensor E1 sempre tenta falar com o coordenador C
@@ -302,7 +302,8 @@ window.TeoriaZigbee = (function () {
 
   // máscara de quatro bits; cada item é [canal, nome na placa, ligado]
   const bitsSvg = (itens, conta4, rotulo) => `<svg viewBox="0 0 700 150" role="img" aria-label="${rotulo}">${itens.map(([a, b, v], k) => { const x = 126 + k * 116; return `<text class="c" x="${x + 50}" y="16">${a}</text><text class="c m" x="${x + 50}" y="32">${b}</text><rect class="cx" ${v ? 'style="fill:var(--azul)"' : ''} x="${x}" y="40" width="100" height="44" rx="6"/><text class="c" style="font-size:20px${v ? ';fill:#04202e;font-weight:700' : ''}" x="${x + 50}" y="69">${v}</text><text class="c m" x="${x + 50}" y="102">peso ${[8, 4, 2, 1][k]}</text>`; }).join('')}<text class="c" style="font-size:16px;font-weight:600" x="350" y="136">${conta4}</text></svg>`;
-  const opVref = () => [[1200, 'Série 2: 1,2 V'], [1250, 'XBee 3, AV=0: 1,25 V'], [2500, 'XBee 3, AV=1: 2,5 V'], [3300, 'XBee 3, AV=2: VCC de 3,3 V']].map(([v, n]) => `<option value="${v}" ${v === E.vref ? 'selected' : ''}>${n}</option>`).join('');
+  const campoVdd = () => `<label class="campo" ${E.av2 ? '' : 'hidden'}>Alimentação lida com %V, em mV<input type="number" min="1700" max="3900" step="1" inputmode="numeric" value="${E.vdd}" data-tz-vdd></label>`;
+  const opVref = () => [[1200, 'Série 2: 1,2 V'], [1250, 'XBee 3, AV=0: 1,25 V'], [2500, 'XBee 3, AV=1: 2,5 V'], ['vdd', 'XBee 3, AV=2: alimentação']].map(([v, n]) => `<option value="${v}" ${v === (E.av2 ? 'vdd' : E.vref) ? 'selected' : ''}>${n}</option>`).join('');
   const RESUMO = {
     inicio: 'O que é o padrão, o que é o módulo e por que não são a mesma coisa.', camadas: 'Quem cuida do rádio, do caminho e do conteúdo.', papeis: 'Coordenador, roteador e nó final, com um exercício de desligar roteadores.',
     enderecos: 'O endereço que nunca muda, o que muda e o nome da rede.', canais: 'Como ficar longe do Wi-Fi e montar o comando SC.',
@@ -587,7 +588,7 @@ window.TeoriaZigbee = (function () {
       <h2>Abra um frame seu</h2>
       <p>Escolha um exemplo ou cole um frame copiado do ${irPara('console', 'Console')}. Clique em um grupo de bytes para achar a linha dele. Troque um dígito e veja o checksum acusar.</p>
       <div class="card"><div class="tz-controles"><label class="campo" style="flex:1 1 260px">Exemplo<select data-tz-exemplo style="width:100%"><option value="">Frame digitado</option>${EX.map(([n, b], i) => `<option value="${i}" ${emHex(b) === E.frame ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label class="campo">Referência do módulo<select data-tz-vref>${opVref()}</select></label></div>
+        <label class="campo">Referência do módulo<select data-tz-vref>${opVref()}</select></label>${campoVdd()}</div>
         <label class="campo">Frame em hexadecimal<textarea class="tz-frame-in" data-tz-frame spellcheck="false" autocomplete="off">${esc(E.frame)}</textarea></label>${vivo('frame')}</div>
       <h2>Como se calcula o checksum</h2>
       <ol><li>Some todos os bytes do tipo em diante. Deixe de fora o <code>7E</code> e o tamanho.</li><li>Fique só com os dois últimos dígitos hexadecimais da soma.</li><li>Subtraia de <code>FF</code> ${C('zb3|p. 237', 'titus|apêndice B')}.</li></ol>
@@ -648,7 +649,7 @@ window.TeoriaZigbee = (function () {
       <p>${irPara('config', 'Pinos da BEESP MF')} ${irPara('xbee', 'Configurar XBee')} ${irPara('entrada', 'Ver os botões')} ${irPara('saida', 'Acionar as saídas')}</p>
       <h2>Da contagem à tensão</h2>
       <p>O conversor tem 10 bits. Ele divide a referência em 1023 degraus e devolve a contagem. A referência depende do módulo, e trocar uma pela outra é o erro mais comum ${C('zb3|p. 168', 'mascara')}.</p>
-      <div class="card"><div class="tz-controles"><label class="campo">Referência<select data-tz-vref>${opVref()}</select></label></div>
+      <div class="card"><div class="tz-controles"><label class="campo">Referência<select data-tz-vref>${opVref()}</select></label>${campoVdd()}</div>
         <label class="campo">Contagem lida, de 0 a 1023<input type="range" min="0" max="1023" value="${E.adc}" data-tz-adc></label>${vivo('adc')}</div>
       ${nota('<strong>Não passe da tensão do módulo em nenhum pino.</strong> Acima da referência a leitura fica presa em 1023. Acima da alimentação o módulo pode queimar. Se o sensor entrega até 3,3 V, use um divisor de tensão ' + C('mascara', 'faludi|cap. 4') + '.')}
       <p>${irPara('analogica', 'Ver a leitura analógica ao vivo')}</p>
@@ -995,6 +996,7 @@ cliente.loop_stop()`)}
     const d = t.dataset;
     if ('tzFrame' in d) { E.frame = t.value; E.campo = 0; const s = document.querySelector('[data-tz-exemplo]'); if (s) s.value = ''; redesenhar('frame'); }
     else if ('tzAdc' in d) { E.adc = +t.value; redesenhar('adc'); }
+    else if ('tzVdd' in d) { if (!t.checkValidity() || !t.value) return; E.vdd = E.vref = +t.value; redesenhar('adc'); redesenhar('frame'); }
     else if ('tzIntervalo' in d) { E.intervalo = t.value; redesenhar('sono'); }
   });
   document.addEventListener('change', (ev) => {
@@ -1002,7 +1004,7 @@ cliente.loop_stop()`)}
     const d = t.dataset;
     if ('tzLista' in d) abrir(t.value);
     else if ('tzExemplo' in d) { if (t.value !== '') novoFrame(emHex(EX[+t.value][1])); }
-    else if ('tzVref' in d) { E.vref = +t.value; redesenhar('adc'); redesenhar('frame'); }
+    else if ('tzVref' in d) { E.av2 = t.value === 'vdd'; E.vref = E.av2 ? E.vdd : +t.value; document.querySelectorAll('[data-tz-vdd]').forEach((x) => { x.closest('label').hidden = !E.av2; }); redesenhar('adc'); redesenhar('frame'); }
     else if ('tzHex' in d) {
       const m = MASCARAS[E.mask], v = parseInt(t.value.replace(/^0x/i, ''), 16), usados = m.bits.reduce((a, n, i) => n ? a | 1 << i : a, 0);
       if (/^(0x)?[0-9a-f]+$/i.test(t.value.trim())) E.bits[E.mask] = v & usados;

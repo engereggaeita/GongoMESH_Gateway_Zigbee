@@ -31,6 +31,7 @@ class Gateway:
         self.last_reading = {}                            # ieee -> última leitura/telemetria
         self.discovered = {}                              # ieee -> info de nós não cadastrados
         self._last_sent_ts = {}
+        self._botoes = {}                                 # ieee -> último estado enviado dos botões
         self._lock = threading.Lock()
         self._serial_lock = threading.Lock()
         self.xbee: Optional[dict] = None                  # dados do XBee encaixado no gateway
@@ -246,17 +247,30 @@ class Gateway:
                 if dev["tipo"] == "button" and "DIO1" in digital:
                     fields["button"] = int(digital["DIO1"])
             fields["raw"] = sensors_raw
+            if digital:
+                self.bridge.config.ler_se_faltar(ieee)
+            fields.update(beesp.telemetria(sensors_raw, digital or {}, self.bridge.config.configs.get(ieee.lower()),
+                                           (dev.get("adc_temp"), dev.get("adc_hum"))))
         if text:
             fields["texto"] = text
         now = time.time()
         with self._lock:
             self.last_reading[ieee] = {"nome": dev["nome"], "ts": time.strftime("%H:%M:%S"), **fields}
             last = self._last_sent_ts.get(ieee, 0)
-            if now - last < float(dev.get("min_interval_s", 0)):
+            botoes = {k: v for k, v in fields.items() if k in beesp.CAMPO_BOTAO.values()}
+            mudou = any(self._botoes.get(ieee, {}).get(k, v) != v for k, v in botoes.items())
+            if not mudou and now - last < float(dev.get("min_interval_s", 0)):
                 return
             self._last_sent_ts[ieee] = now
+            self._botoes.setdefault(ieee, {}).update(botoes)
         self.outbox.enqueue(self.build_payload(dev, fields))
-        self.event(f"{dev['nome']}: " + ", ".join(f"{k}={v}" for k, v in fields.items() if k in ("temperature", "humidity", "battery_pct", "button", "texto")))
+        self.event(f"{dev['nome']}: " + ", ".join(f"{k}={v}" for k, v in fields.items() if k not in ("raw", "digital", "battery_v")))
+
+    def enviar_rele(self, ieee: str, campo: str, ligado: bool) -> None:
+        """Um relé acionado pela tela é avisado na hora: o nó só o mostraria na próxima amostra, se houver."""
+        dev = C.find_device(C.load_devices(), ieee)
+        if dev and dev["ativo"]:
+            self.outbox.enqueue(self.build_payload(dev, {campo: int(ligado)}))
 
     def build_payload(self, dev: dict, fields: dict) -> dict:
         p = {
@@ -266,7 +280,11 @@ class Gateway:
             "nome": dev["nome"],
             "pan_id": self.cfg["pan_id"],
         }
-        p.update({k: v for k, v in fields.items() if k not in ("raw", "digital")})
+        nomes = self.cfg.get("telemetria_campos") or {}
+        for k, v in fields.items():
+            nome = nomes.get(k, k)
+            if nome and k not in ("raw", "digital"):
+                p[nome] = v
         return p
 
     # ---------- heartbeat do gateway ----------
