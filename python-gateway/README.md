@@ -15,16 +15,16 @@ O Python é o único dono da porta serial. O Dashboard recebe os mesmos eventos 
 ## Instalação (Raspberry)
     git clone https://github.com/engereggaeita/GongoMESH_Gateway_Zigbee.git
     cd GongoMESH_Gateway_Zigbee/python-gateway
-    ./deploy/install.sh
+    bash deploy/install.sh
 Depois abra `http://IP-DO-RASPBERRY:8080` (login do Dashboard: `engebot` / `engebot`).
-Para atualizar: `git pull && ./deploy/install.sh`.
+Para atualizar: `git pull && bash deploy/install.sh`.
 
 ## Primeiro uso
 1. Pare o `web_panel.py` e qualquer Node antigo (usam a serial e a porta 8080).
 2. `/admin` → **Colocar coordenador em modo API (AP=1)** (só se o módulo ainda estiver em AP=0).
 3. `/admin` → **Aplicar PAN/Nome** e cole o **token do gateway** (`sneo_gw_...`) em Configuração.
 4. Dashboard → **Pesquisar** (ATND) → anote o endereço do nó → `/admin` → **Cadastrar** com o token `sneo_dev_...`.
-5. Ajuste `adc_temp`/`adc_hum` do dispositivo conforme o canal ADC de cada sensor.
+5. Canais ADC padrão (como no projeto original): AD0=potenciômetro, AD1=luz, AD2=temperatura, AD3=umidade. Ajuste `adc_temp`/`adc_hum` se a fiação for outra.
 
 ## O que mudou no Dashboard original
 - `localhost:3000` → endereços relativos; `/socket.io/socket.io.js` → `gm-socket.js`.
@@ -38,7 +38,7 @@ Para atualizar: `git pull && ./deploy/install.sh`.
 
 ## Limitações conhecidas
 - Ainda não testado com o XBee e a BEESP MF reais (testado com XBee simulado em porta serial virtual).
-- Fórmulas de temperatura/umidade e mapeamento ADC são suposições a confirmar com leituras reais.
+- Fórmulas de temperatura/umidade (copiadas do frame-parser.js original) a confirmar com leituras reais.
 - O login do Dashboard (`engebot`/`engebot`) é só da tela. Para proteger o servidor, defina `web_user` e
   `web_password` em `config/gateway_config.json` (vale para o Dashboard e o `/admin`).
 - Sem HTTPS: use VPN (Tailscale) para acesso fora da rede local.

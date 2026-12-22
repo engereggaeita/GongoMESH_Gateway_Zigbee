@@ -79,6 +79,11 @@ class FrameTests(unittest.TestCase):
         self.assertEqual((n.ieee, n.name, n.nwk), ("0013A20040581A1E", "NODE1", 0x3C56))
 
 
+class DefaultsTests(unittest.TestCase):
+    def test_default_adc_mapping_matches_engebot_board(self):
+        self.assertEqual((C.DEFAULT_DEVICE["adc_temp"], C.DEFAULT_DEVICE["adc_hum"]), ("AD2", "AD3"))
+
+
 class SensorTests(unittest.TestCase):
     def test_temperature(self):
         # 600 contagens -> 703.7 mV -> 20.4 C

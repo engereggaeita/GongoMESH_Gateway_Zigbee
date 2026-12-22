@@ -88,6 +88,8 @@ def sample_frame(name: str, ieee: str, nwk: int, digital: dict, analog: dict, se
     """Mesmo formato que o ZigBee.js emitia em updateSamples."""
     ports = {k: adc_mv(v) for k, v in analog.items() if k.startswith("AD")}
     sv = {**{k: v for k, v in ports.items()}, **sensor_values}
+    if "AD1" in ports:                       # como no frame-parser.js: luz = |AD1(mV) - 1200|
+        sv["light"] = abs(ports["AD1"] - 1200)
     return {"ni": name or "", "endereco64": ieee.lower(), "endereco16": f"{nwk:04x}", "numSamples": 1,
             "digitalPorts": dict(digital), "analogPorts": ports, "sensorValues": sv}
 

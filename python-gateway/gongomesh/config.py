@@ -36,8 +36,8 @@ DEFAULT_DEVICE = {
     "tipo": "temperature",   # temperature | button | sensor | actuator
     "token": "",             # sneo_dev_...
     "ativo": True,
-    "adc_temp": "AD1",       # canal ADC da temperatura (ajuste conforme a BEESP MF)
-    "adc_hum": "AD2",        # canal ADC da umidade
+    "adc_temp": "AD2",       # canal ADC da temperatura (placa EngeBOT/BEESP: AD2)
+    "adc_hum": "AD3",        # canal ADC da umidade (placa EngeBOT/BEESP: AD3)
     "min_interval_s": 0,     # 0 = envia toda amostra recebida
 }
 

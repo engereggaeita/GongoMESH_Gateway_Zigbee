@@ -130,7 +130,7 @@ def render_home(gw, msg: str = "", adopt: str = "") -> str:
   <div class="row"><div><label>Nome</label><input name="nome" required></div>
   <div><label>Tipo</label><select name="tipo"><option value="temperature">Temperatura/Umidade</option><option value="button">Botão</option><option value="sensor">Sensor</option><option value="actuator">Atuador</option></select></div></div>
   <label>Token do dispositivo (sneo_dev_…)</label><input name="token" required>
-  <div class="row"><div><label>Canal ADC temperatura</label><input name="adc_temp" value="AD1"></div><div><label>Canal ADC umidade</label><input name="adc_hum" value="AD2"></div></div>
+  <div class="row"><div><label>Canal ADC temperatura</label><input name="adc_temp" value="AD2"></div><div><label>Canal ADC umidade</label><input name="adc_hum" value="AD3"></div></div>
   <label>Intervalo mínimo entre envios (s, 0 = todos)</label><input name="min_interval_s" value="0">
   <button>Adicionar</button></form></div>
  <div class="card"><h2>Nós descobertos (não cadastrados)</h2><table><tr><th>IEEE</th><th>Nome</th><th>Visto</th><th></th></tr>{disc}</table></div>
@@ -278,8 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Dispositivo já cadastrado.")
                 dev = {**C.DEFAULT_DEVICE, "ieee": ieee, "nome": p.get("nome", "").strip(),
                        "tipo": p.get("tipo", "sensor"), "token": p.get("token", "").strip(), "ativo": True,
-                       "adc_temp": p.get("adc_temp", "AD1").strip().upper(),
-                       "adc_hum": p.get("adc_hum", "AD2").strip().upper(),
+                       "adc_temp": p.get("adc_temp", "AD2").strip().upper(),
+                       "adc_hum": p.get("adc_hum", "AD3").strip().upper(),
                        "min_interval_s": float(p.get("min_interval_s", 0) or 0)}
                 devs.append(dev)
                 C.save_devices(devs)
