@@ -2,6 +2,7 @@
 import collections
 import logging
 import os
+import secrets
 import threading
 import time
 from typing import Optional
@@ -23,6 +24,8 @@ class Gateway:
     def __init__(self, link_factory=None, outbox_factory=None):
         self.cfg = C.load_config()
         self.started = time.time()
+        self.instancia = secrets.token_hex(4)             # muda a cada partida: a tela sabe quando reiniciou
+        self.ao_reiniciar = None                          # quem abriu o programa diz como reabri-lo
         self.demo = False                                 # True só com --demo (nós simulados)
         self.events = collections.deque(maxlen=200)       # log de eventos para o painel
         self.last_reading = {}                            # ieee -> última leitura/telemetria
@@ -78,6 +81,32 @@ class Gateway:
         self.link.stop()
         self.usb.parar()
         self.outbox.stop()
+
+    def reiniciar(self) -> None:
+        """Reabre o programa inteiro. Espera um instante para a resposta chegar ao navegador."""
+        if not self.ao_reiniciar:
+            raise ValueError("Este gateway não pode ser reiniciado pela tela.")
+        self.event("Reinício pedido pelo painel.")
+        t = threading.Timer(0.5, self.ao_reiniciar)
+        t.daemon = True
+        t.start()
+
+    def reiniciar_radio(self, espera: float = 12.0) -> dict:
+        """FR no coordenador: religa só o rádio. `rede` diz se ele voltou com a rede formada (AI = 0)."""
+        self.bridge.at.executar("local", "FR", None)
+        fim = time.monotonic() + espera
+        self._stop.wait(min(1.0, espera / 4))              # o módulo confirma e só depois reinicia
+        voltou = rede = False
+        while not rede and time.monotonic() < fim and not self._stop.is_set():
+            voltou = self.link.responde() or voltou
+            ai = self.link.at("AI") if voltou else []
+            rede = bool(ai) and ai[0].status == 0 and not any(ai[0].value)
+            if not rede:
+                self._stop.wait(0.5)
+        self.identificar()
+        self.event("Rádio do coordenador reiniciado" + ("." if rede else ", mas a rede não voltou." if voltou else ", mas ele não respondeu."),
+                   "info" if rede else "warn")
+        return {"ok": True, "voltou": voltou, "rede": rede}
 
     def identificar(self) -> bool:
         """Confere se o XBee encaixado responde e guarda quem ele é (nome, endereço, função) para as telas."""
@@ -191,8 +220,8 @@ class Gateway:
             sv["relativeHumidity"] = vals["humidity"]
         name = dev["nome"] if dev is not C.DEFAULT_DEVICE else ""
         frame = sample_frame(name, s.ieee, s.nwk, s.digital, s.analog, sv)
-        cfg = self.bridge.config.configs.get(s.ieee.lower(), {})
-        frame["beesp"] = beesp.leituras(s.analog, cfg.get("vref_mv", beesp.VREF_S2))
+        ref = self.bridge.config.referencia(s.ieee) or (dev.get("vref_mv") if dev is not C.DEFAULT_DEVICE else None)
+        frame["beesp"] = beesp.leituras(s.analog, ref or beesp.VREF_S2)
         frame["ts"] = int(time.time() * 1000)
         self.bridge.publish_sample(frame)
 

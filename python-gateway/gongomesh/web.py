@@ -113,9 +113,9 @@ def cadastrar(gw, d: dict) -> None:
     dev = {**C.DEFAULT_DEVICE, "ieee": ieee, "nome": texto("nome"), "tipo": texto("tipo", "sensor"), "token": texto("token"),
            "ativo": True, "adc_temp": texto("adc_temp", "AD3").upper(), "adc_hum": texto("adc_hum").upper(),
            "min_interval_s": intervalo}
-    lido = gw.bridge.config.configs.get(ieee.lower())
-    if lido:
-        dev["vref_mv"] = lido["vref_mv"]
+    ref = gw.bridge.config.referencia(ieee)
+    if ref:
+        dev["vref_mv"] = ref
     C.save_devices(devs + [dev])
     gw.discovered.pop(ieee, None)
 
@@ -136,6 +136,8 @@ def executar(gw, acao: str) -> dict:
             gw.primeiro_contato()
     if not gw.link.connected:
         raise ValueError("O XBee do gateway está desconectado. Confira o módulo e a porta serial.")
+    if acao == "reiniciar_radio":
+        return gw.reiniciar_radio()
     if acao == "info":
         gw.identificar()
         return {"ok": True, "info": gw.xbee or {}}
@@ -279,6 +281,9 @@ class Handler(BaseHTTPRequestHandler):
             elif acao == "excluir":
                 ieee = C.normalize_ieee(d.get("ieee", ""))
                 C.save_devices([x for x in C.load_devices() if x["ieee"] != ieee])
+            elif acao == "reiniciar":
+                gw.reiniciar()
+                return self._json(200, {"ok": True, "instancia": gw.instancia})
             elif acao == "acao":
                 res = executar(gw, str(d.get("nome", "")))
             else:
@@ -295,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in PUBLICOS:
             return self._static(u.path)
         if u.path == "/api/acesso":
-            return self._json(200, {"dentro": self._authorized(), "versao": __version__})
+            return self._json(200, {"dentro": self._authorized(), "versao": __version__, "instancia": self.gw.instancia})
         if not self._authorized():
             return self._deny()
         gw = self.gw

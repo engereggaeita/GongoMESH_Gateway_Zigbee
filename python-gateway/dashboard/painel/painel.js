@@ -121,7 +121,7 @@
   function telaSaida() {
     const imp = impedimento();
     if (imp) return barraNo() + imp;
-    return barraNo() + '<div class="grade">' + DIGITAIS().map((c) => {
+    return barraNo() + '<div class="grade quatro">' + DIGITAIS().map((c) => {
       const p = S.pinos[c], v = cfg().pinos[c], ok = v.modo === 'saida', on = ok && v.valor === 5;
       return `<div class="card pino ${on ? 'ligado' : ''}"><div class="pino-topo"><div><h2>Relé ${p.rele} e ${p.led}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>
         ${ok ? `<button class="chave" role="switch" aria-checked="${on}" aria-label="Relé ${p.rele}" data-saida="${c}"></button>` : ''}</div>
@@ -134,7 +134,7 @@
     if (imp) return barraNo() + imp;
     const dig = (S.amostras[S.no] || {}).digitalPorts || {};
     const evs = S.eventos.filter((e) => e.no === S.no);
-    return barraNo() + '<div class="grade">' + DIGITAIS().map((c) => {
+    return barraNo() + '<div class="grade quatro">' + DIGITAIS().map((c) => {
       const p = S.pinos[c], ok = cfg().pinos[c].modo === 'entrada', v = dig[p.dio], on = ok && v === 0;
       return `<div class="card pino ${on ? 'ligado' : ''}"><div class="pino-topo"><div><h2>Botão ${p.botao}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>${ok ? `<div class="tecla">${ic('f25a')}</div>` : ''}</div>
         ${ok ? `<div class="estado"><span class="luz"></span>${v === undefined ? 'Aguardando o primeiro aperto' : on ? 'Pressionado' : 'Solto'}</div>` : foraDoModo(c)}</div>`;
@@ -198,7 +198,7 @@
       const palco = k === 'chuva' ? `<div class="chuva"><i style="height:${tem ? q.v : 0}%"></i><b class="num">${tem ? br(q.v, 1) + '%' : 'N/D'}</b></div>` : '';
       const escolha = d.canal ? '' : `<select data-canal="${k}" aria-label="Canal do sensor de ${d.nome.toLowerCase()}"><option value="">Sem sensor ligado</option>${ANALOGICOS().map((x) => `<option value="${x}" ${x === c ? 'selected' : ''}>${S.pinos[x].dio}, no lugar de ${esc(S.pinos[x].sensor)}</option>`).join('')}</select>`;
       return `<div class="card g ${tem ? '' : 'sem'}"><h2>${d.nome}</h2><div class="palco" data-gauge="${k}" role="img" aria-label="${d.nome}: ${tem ? br(q.v, 1) : esc(q.motivo)}">${palco}</div>
-        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV` : !c && !d.canal ? '' : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button>' : ''}${escolha}</div>`;
+        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV${parado(c) ? '<br><b class="texto-erro">Parado no máximo</b>' : ''}` : !c && !d.canal ? '' : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button>' : ''}${escolha}</div>`;
     }).join('') + '</div>';
   }
   function encaixarGauges() {
@@ -210,7 +210,7 @@
       g.update({ valueBox: q.v !== undefined });
       g.value = q.v !== undefined ? q.v : g.options.minValue;
     });
-    medirGauges();
+    medirGauges(); medirCartoes();
   }
   // os seis cabem na tela: 3 x 2 quando há altura, ou todos em uma linha; no celular, 2 por linha
   function medirGauges() {
@@ -226,6 +226,24 @@
   }
   new ResizeObserver(() => medirGauges()).observe($('pagina'));
 
+  // três leituras seguidas no máximo: o conversor não enxerga acima da referência, e o número deixa de valer
+  const parado = (c) => { const h = ((S.historico[S.no] || {})[c] || []).slice(-3); return h.length === 3 && h.every((q) => q.n >= 1022); };
+  const COR = { D0: 'v1', D1: 'v2', D2: 'v3', D3: 'v4' };         // a cor é da variável: a mesma no cartão, no gráfico e na tabela
+  function avisoParado(c, r) {
+    const ref = r.mv / r.contagem * 1023, av = [0, 1].includes(cfg().av);
+    return `<div class="parado">${ic('f071')}<span><strong>Parado no máximo (1023).</strong> O pino chegou ao limite de ${br(ref / 1000, 2)} V, e o valor pode não valer. Confira o jumper ${esc(S.pinos[c].jumper_sensor)} e o sensor${av ? ', ou aumente a referência (AV) em Configurar XBee' : ''}.</span></div>`;
+  }
+  // os cartões ocupam a tela toda: 2 x 2 quando há altura, ou todos em uma linha; no celular, um por linha
+  function medirCartoes() {
+    const el = $('pagina').querySelector('.leituras'); if (!el) return;
+    const pg = $('pagina'), W = el.clientWidth, VAO = 12, n = el.children.length, tab = el.nextElementSibling, det = tab && tab.querySelector('details');
+    const resto = !tab ? 0 : 16 + tab.offsetHeight - (det && det.open ? det.offsetHeight - det.querySelector('summary').offsetHeight : 0);
+    const H = pg.clientHeight - (el.getBoundingClientRect().top - pg.getBoundingClientRect().top + pg.scrollTop) - resto - 33, alt = (H - VAO) / 2;
+    const col = W < 700 ? 1 : alt < 205 && W >= 900 ? n : Math.min(n, 2);
+    el.style.setProperty('--colunas', col); el.style.minHeight = W < 700 ? '' : Math.floor(H) + 'px';
+  }
+  new ResizeObserver(() => medirCartoes()).observe($('pagina'));
+
   function telaAnalogica() {
     const imp = impedimento();
     const ler = imp ? '' : `<button class="btn principal" data-acao="amostrar">${ic('f625')}Ler agora</button>`;
@@ -237,15 +255,15 @@
       ? '<p class="nota alerta">Todas as entradas estão no valor máximo (1023). Confira se este XBee está na BEESP MF: sem os sensores ligados, os valores não valem.</p>' : '';
     const vista = `<div class="modo" role="group" aria-label="Forma de exibição">${[['gauges', 'Gauges'], ['cartoes', 'Cartões e gráfico']].map(([v, n]) => `<button data-vista="${v}" aria-pressed="${S.vista === v}">${n}</button>`).join('')}</div>`;
     if (S.vista === 'gauges') return barraNo(ler + vista + nota) + limite + telaGauges(b);
-    return barraNo(ler + vista + nota) + limite + '<div class="grade dupla">' + ANALOGICOS().map((c) => {
-      const p = S.pinos[c], r = b[c], ok = cfg().pinos[c].modo === 'analogico';
-      return `<div class="card pino"><div><h2>${p.sensor}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>${!ok ? foraDoModo(c) : !r ? '<div class="sub">Aguardando a primeira leitura</div>'
-        : `<div class="valor">${br(r.valor, 1)}<small>${r.unidade}</small></div>${r.unidade === '%' ? `<div class="medidor"><i style="width:${Math.max(0, Math.min(100, r.valor))}%"></i></div>` : ''}<div class="sub num">${br(r.mv, 0)} mV, contagem ${r.contagem} de 1023</div>${grafico(c)}`}</div>`;
-    }).join('') + '</div>' + (ativos.length ? `<div class="card"><details ${S.tabela ? 'open' : ''} data-tabela><summary>Ver as leituras em tabela</summary><div class="rolagem"><table><thead><tr><th>Horário</th>${ativos.map((c) => `<th>${S.pinos[c].sensor}</th>`).join('')}</tr></thead><tbody>${tabela(ativos)}</tbody></table></div></details></div>` : '');
+    return barraNo(ler + vista + nota) + limite + '<div class="grade leituras">' + ANALOGICOS().map((c) => {
+      const p = S.pinos[c], r = b[c], ok = cfg().pinos[c].modo === 'analogico', max = ok && r && parado(c);
+      return `<div class="card pino ${COR[c]}"><div class="pino-topo"><div><h2>${p.sensor}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>${ok && r ? `<div class="valor ${max ? 'duvida' : ''}">${br(r.valor, 1)}<small>${r.unidade}</small></div>` : ''}</div>${!ok ? foraDoModo(c) : !r ? '<div class="sub">Aguardando a primeira leitura</div>'
+        : `${max ? avisoParado(c, r) : (r.unidade === '%' ? `<div class="medidor"><i style="width:${Math.max(0, Math.min(100, r.valor))}%"></i></div>` : '') + `<div class="sub num">${br(r.mv, 0)} mV, contagem ${r.contagem} de 1023</div>${grafico(c)}`}`}</div>`;
+    }).join('') + '</div>' + (ativos.length ? `<div class="card"><details ${S.tabela ? 'open' : ''} data-tabela><summary>Ver as leituras em tabela</summary><div class="rolagem"><table><thead><tr><th>Horário</th>${ativos.map((c) => `<th class="${COR[c]}">${S.pinos[c].sensor}</th>`).join('')}</tr></thead><tbody>${tabela(ativos)}</tbody></table></div></details></div>` : '');
   }
   function tabela(cs) {
     const h = S.historico[S.no] || {}, ts = [...new Set(cs.flatMap((c) => (h[c] || []).map((q) => q.ts)))].sort((x, y) => y - x).slice(0, 20);
-    return ts.map((t) => `<tr class="num"><td>${hora(t)}</td>${cs.map((c) => { const q = (h[c] || []).find((x) => x.ts === t); return `<td>${q ? br(q.v, 1) + ' ' + q.u : ''}</td>`; }).join('')}</tr>`).join('');
+    return ts.map((t) => `<tr class="num"><td>${hora(t)}</td>${cs.map((c) => { const q = (h[c] || []).find((x) => x.ts === t); return `<td class="${COR[c]}">${q ? br(q.v, 1) + ' ' + q.u : ''}</td>`; }).join('')}</tr>`).join('');
   }
 
   function telaPwm() {
@@ -443,6 +461,55 @@
     avisar(f.dataset.aviso);
   });
 
+  // ---------- reiniciar ----------
+  const espera = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  function abrirReiniciar() {
+    const d = document.createElement('dialog');
+    const mostrar = (titulo, texto, botoes) => { d.innerHTML = `<h2>${titulo}</h2><p role="status">${texto}</p><div class="fim">${botoes || ''}</div>`; };
+    let ocupado = false;
+    d.className = 'confirma';
+    d.innerHTML = `<h2>O que você quer reiniciar?</h2><p>Se uma gravação estiver em andamento, espere ela terminar.</p><div class="reinicio">
+      <button data-reiniciar="app">${ic('f2f1')}<strong>Aplicação do gateway</strong><small>Fecha e abre o programa. Leva alguns segundos, e a tela volta sozinha.</small></button>
+      <button data-reiniciar="radio">${ic('f1eb')}<strong>Só o rádio do coordenador</strong><small>Ajuda quando os nós não respondem. O que não foi gravado no XBee se perde.</small></button></div>
+      <div class="fim"><button class="btn" data-sai autofocus>Cancelar</button></div>`;
+    d.oncancel = (e) => { if (ocupado) e.preventDefault(); };
+    d.onclose = () => d.remove();
+    const voltou = async (antes) => {
+      for (let i = 0; i < 60; i++) {
+        await espera(1000);
+        try {
+          const r = await (await fetch('/api/acesso', { cache: 'no-store', signal: AbortSignal.timeout(3000) })).json();
+          if (r.instancia && r.instancia !== antes) return true;
+        } catch (e) { /* ainda fechado */ }
+      }
+      return false;
+    };
+    const app = async () => {
+      mostrar(ic('f2f1', 'gira') + ' Reiniciando a aplicação', 'Não feche esta página. Ela volta sozinha.');
+      const r = await admin('reiniciar', {});
+      if (!r.ok) { d.close(); return; }
+      if (await voltou(r.instancia)) { location.reload(); return; }
+      ocupado = false;
+      mostrar('O gateway ainda não voltou', 'Passou 1 minuto sem resposta. Confira se o Raspberry está ligado e na rede.', '<button class="btn" data-sai>Fechar</button><button class="btn principal" data-recarregar>Recarregar a página</button>');
+    };
+    const radio = async () => {
+      mostrar(ic('f1eb') + ' Reiniciando o rádio', 'O XBee do gateway está ligando de novo. Leva até 15 segundos.');
+      const r = await admin('acao', { nome: 'reiniciar_radio' });
+      ocupado = false;
+      if (!r.ok) { d.close(); return; }
+      if (r.rede) { d.close(); avisar('Rádio reiniciado, e a rede está no ar. Agora pesquise os nós.'); return; }
+      mostrar(r.voltou ? 'O rádio voltou, mas sem rede' : 'O rádio não respondeu', r.voltou ? 'O XBee responde, mas ainda não formou a rede. Espere um minuto e pesquise os nós.' : 'Confira a conexão no alto do menu. Se o modo API não estava gravado no XBee, use Colocar em modo API.', '<button class="btn principal" data-sai>Entendi</button>');
+    };
+    d.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if ('sai' in b.dataset) d.close();
+      if ('recarregar' in b.dataset) location.reload();
+      if (b.dataset.reiniciar) { ocupado = true; (b.dataset.reiniciar === 'app' ? app : radio)(); }
+    };
+    document.body.append(d); abrirDialogo(d);
+  }
+  $('btn-reiniciar').onclick = abrirReiniciar;
+
   // ---------- desenho ----------
   function desenhar() {
     if ($('adm')) return atualizarAdmin();
@@ -607,7 +674,7 @@
     });
     S.eventos.length = Math.min(S.eventos.length, 200);
     const h = (S.historico[id] ||= {});
-    Object.entries(f.beesp || {}).forEach(([c, r]) => { const l = (h[c] ||= []); l.push({ ts, v: r.valor, u: r.unidade }); if (l.length > 120) l.shift(); });
+    Object.entries(f.beesp || {}).forEach(([c, r]) => { const l = (h[c] ||= []); l.push({ ts, v: r.valor, u: r.unidade, n: r.contagem }); if (l.length > 120) l.shift(); });
     mudou('amostra');
   }
   // terminal: a lista em cima e, embaixo, o frame escolhido (ou o último que chegou) em HEX, por partes ou em JSON
@@ -745,7 +812,7 @@
         if (!S.no) escolher(d.row.endereco64);
         mudou('nos'); lerSeFaltar();
       } else if (e === 'updateSamples') amostra(d.frame);
-      else if (e === 'nodeConfig') { S.configs[d.endereco64] = d.config; mudou('config'); }
+      else if (e === 'nodeConfig') { if (d.config) S.configs[d.endereco64] = d.config; else delete S.configs[d.endereco64]; mudou('config'); lerSeFaltar(); }
     };
     es.onerror = () => { caiu = true; status(null); };
     es.onopen = () => { if (caiu) { caiu = false; carregar().then(() => mudou('nos')).catch(() => status(null)); } };

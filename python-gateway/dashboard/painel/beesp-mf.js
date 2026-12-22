@@ -355,12 +355,20 @@ void loop() {
         ['O botão não responde', 'O jumper (f, g, h ou i), o pino em 3 e o bit dele no <code>IC</code>. Retire o jumper do LED da mesma linha.'],
         ['O relé vibra', 'O pino está em PWM com J2 ou J3 no lugar. Desligue e retire os dois.'],
         ['A temperatura vem absurda', 'O jumper l e a referência do conversor. O TMP36 está no AD3; no AD2 está o LDR.'],
-        ['A pesquisa não acha o nó', 'O LED Assoc. Se estiver aceso direto, o PAN ID é diferente ou o coordenador não aceita novos nós. Se o nó dorme, espere ele acordar.'],
+        ['A pesquisa não acha o nó', 'Primeiro a antena, nos dois lados, e o encaixe do módulo. Siga o roteiro abaixo.'],
         ['O XBee reinicia ou não liga', 'A chave do buzzer deve ficar em ubuzzer-off. Confira também o encaixe no soquete.'],
         ['O WROOMBEE lê zero nos sensores', 'O Wi-Fi está ligado. Os quatro sensores usam o ADC2.'],
         ['O Arduino não grava', 'Retire J4 e J5.'],
         ['O buzzer só estala', 'Ele precisa de um tom. Use <code>tone()</code> perto de 4000 Hz.'],
       ])}
+      <h2>O nó não aparece na pesquisa</h2>
+      <p>Confira nesta ordem. Os primeiros itens são os mais rápidos de ver e não pedem nenhum comando.</p>
+      <ol><li><strong>A antena.</strong> Nos módulos com conector, ela precisa estar conectada nos dois lados, no nó e no coordenador. Sem ela, o LED de energia acende e o módulo responde pela serial, mas a rede não funciona.</li>
+      <li><strong>O encaixe.</strong> Desligue a placa e olhe o módulo de perto: é o módulo certo, a ponta chanfrada acompanha o desenho branco da placa, o pino 1 está no pino 1 e nenhum pino ficou de fora ou deslocado uma casa. Confira também o módulo do coordenador.</li>
+      <li><strong>O LED Assoc do nó.</strong> Piscando, ele entrou em uma rede. Aceso direto, ainda procura. Apagado, desconfie da energia ou do encaixe.</li>
+      <li><strong>A rede do nó.</strong> Com o adaptador TIBEE/USB, leia o <code>AI</code>: <code>0</code> quer dizer que entrou, e <code>21</code>, que não ouviu nenhuma rede. Depois compare <code>OP</code>, <code>OI</code> e <code>CH</code> com os do coordenador. Os três precisam ser iguais. ${irPara('xbee', 'Configurar XBee')}</li>
+      <li><strong>A pesquisa.</strong> Só agora pesquise de novo. Se o nó dorme, espere ele acordar. ${irPara('dispositivos', 'Dispositivos')}</li></ol>
+      ${nota('<strong>Um caso real.</strong> A pesquisa não achava nenhum nó. Uma mensagem direta para o endereço de um deles voltava com status <code>04</code>, de falha na transmissão, e o <code>AI</code> desse nó ficava em <code>21</code>. Parecia configuração, mas o coordenador estava sem antena. Assim que ela foi conectada, os dois nós da rede apareceram na pesquisa.')}
       <p>${irPara('config', 'Pinos da BEESP MF')} ${irPara('console', 'Console')} ${cap('montador', 'Montador de jumpers')}</p>`],
 
     diferencas: ['Consultar', 'Diferenças entre os desenhos', () => `

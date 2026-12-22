@@ -5,6 +5,7 @@ import logging
 import logging.handlers
 import os
 import signal
+import sys
 import threading
 
 from gongomesh import config as C
@@ -37,16 +38,30 @@ def main() -> None:
         gw = simulador.criar_gateway()
     else:
         gw = Gateway()
+    done, religar = threading.Event(), threading.Event()
+
+    def reiniciar():
+        religar.set()
+        done.set()
+
+    gw.ao_reiniciar = reiniciar
     gw.start()
     srv = web.serve(gw)
     logging.getLogger("gongomesh").info("Painel em http://%s:%s", gw.cfg["web_host"], gw.cfg["web_port"])
 
-    done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: done.set())
     done.wait()
+    if religar.is_set():                          # se algo travar ao fechar, sai assim mesmo e o systemd reabre
+        fim = threading.Timer(15, os._exit, (1,))
+        fim.daemon = True
+        fim.start()
     srv.shutdown()
+    srv.server_close()
     gw.stop()
+    if religar.is_set():                          # troca este processo por um novo, já com os arquivos atuais
+        logging.shutdown()
+        os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 if __name__ == "__main__":

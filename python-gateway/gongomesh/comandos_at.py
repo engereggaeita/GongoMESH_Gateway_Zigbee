@@ -387,12 +387,15 @@ class ComandosAT:
                 raise ErroNo(f"O XBee respondeu, mas a conferência não bate em: {', '.join(ruins)}. Leia de novo.")
             if gravar and self._manda(no, "WR")[0] != 0:
                 raise ErroNo("Os valores estão valendo, mas não ficaram gravados na memória do XBee. Tente gravar de novo.")
+        except ErroNo:
+            self.cfg.esquecer(no)
+            raise
         finally:
             lock.release()
-        self._mudou(no, ordem)
+        self._mudou(no, ordem, lidos)
         return {"valores": lidos, "gravado": gravar}
 
-    def _mudou(self, no: str, cmds) -> None:
+    def _mudou(self, no: str, cmds, lidos: dict) -> None:
         """Outras telas guardam uma cópia destes valores."""
         if no == LOCAL:
             self.gw.identificar()
@@ -404,7 +407,7 @@ class ComandosAT:
                 except (ErroNo, ConnectionError):
                     pass                                   # a gravação já foi conferida; a ficha se atualiza na próxima leitura
             return
-        self.cfg.configs.pop(no, None)
+        self.cfg.gravados(no, {c: bytes.fromhex(r["v"]) for c, r in lidos.items() if "v" in r})
         row = self.gw.bridge.nodes.get(no)
         if row and "NI" in cmds:
             st, v = self._manda(no, "NI")
@@ -435,7 +438,8 @@ class ComandosAT:
             raise ErroNo("O XBee não respondeu ao comando.")
         if st != 0:
             raise ErroNo(f"{d['nome']} ({cmd}): " + ("nenhum pino está como entrada ou saída." if cmd == "IS" else STATUS.get(st, f"erro {st}") + "."))
-        self.cfg.configs.pop(no, None)
+        if cmd not in ("WR", "IS"):
+            self.cfg.esquecer(no)
         return {"valor": v.hex().upper(), "procurando": not achado}
 
     def frame(self, hexa: str) -> dict:

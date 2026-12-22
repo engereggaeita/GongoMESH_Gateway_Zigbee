@@ -5,6 +5,8 @@ entre LED, relé e botão; por isso cada um tem um único modo por vez. Onde as 
 divergem (LED2/LED4), vale a serigrafia da placa, que concorda com a lista de jumpers.
 Comandos AT: manual Digi XBee 3 Zigbee (90001539).
 """
+import json
+import os
 import threading
 from typing import Dict, List, Optional
 
@@ -59,6 +61,16 @@ def modo_do_valor(cmd: str, v: Optional[int]) -> str:
     return DESLIGADO if v == 0 else "outro"      # 1 = função especial de fábrica (RSSI, CTS…)
 
 
+def referencia(av: Optional[bytes], vdd: Optional[bytes], xbee3: bool) -> int:
+    """Tensão, em mV, que o conversor lê como 1023. Com AV=2 é a alimentação do módulo, medida por ele em %V."""
+    if not av:
+        return VREF_AV[0] if xbee3 else VREF_S2     # só o S2 tem 1,2 V fixos; no XBee 3, 1,25 V é o padrão
+    n, mv = int.from_bytes(av, "big"), int.from_bytes(vdd or b"", "big")
+    if n == 2 and 1700 <= mv <= 3900:
+        return mv
+    return VREF_AV.get(n, VREF_AV[0])
+
+
 def leituras(analog: Dict[str, int], vref_mv: int = VREF_S2) -> dict:
     """Contagens do ADC -> valores para a tela, com a referência de tensão do módulo."""
     out = {}
@@ -84,6 +96,13 @@ class Configurador:
         self.gw = gw
         self.timeout = timeout
         self.configs: Dict[str, dict] = {}     # ieee(minúsculo) -> última configuração lida
+        self._brutos: Dict[str, dict] = {}     # os bytes dela, para somar o que a tela Configurar XBee gravar
+        self._arquivo = os.path.join(C.DATA_DIR, "referencias.json")
+        try:
+            with open(self._arquivo, encoding="utf-8") as f:
+                self._refs = {str(k): int(v) for k, v in json.load(f).items()}      # ieee -> referência do ADC em mV
+        except (OSError, ValueError, TypeError, AttributeError):
+            self._refs = {}
         self._lock = threading.Lock()
 
     # ---------- base ----------
@@ -110,28 +129,63 @@ class Configurador:
         self.gw.bridge.hub.emit("nodeConfig", {"endereco64": ieee, "config": cfg})
         return cfg
 
-    def _lido(self, ieee: str, cfg: dict) -> dict:
-        """Guarda no cadastro a referência do ADC, para a telemetria converter igual à tela."""
+    def referencia(self, ieee: str) -> Optional[int]:
+        """Última referência do ADC conhecida deste nó. Vale também depois de reiniciar, antes de ler o nó."""
+        return self._refs.get(ieee.lower())
+
+    def _guarda_ref(self, ieee: str, mv: int) -> None:
+        """Guarda também no cadastro, para a telemetria converter igual à tela."""
+        if self._refs.get(ieee) != mv:
+            self._refs[ieee] = mv
+            C._atomic_write(self._arquivo, self._refs)
         devs = C.load_devices()
         dev = C.find_device(devs, ieee)
-        if dev and dev.get("vref_mv") != cfg["vref_mv"]:
-            dev["vref_mv"] = cfg["vref_mv"]
+        if dev and dev.get("vref_mv") != mv:
+            dev["vref_mv"] = mv
             C.save_devices(devs)
+
+    def _lido(self, ieee: str, bruto: Dict[str, Optional[bytes]]) -> dict:
+        cfg = self._resumo(bruto)
+        self._brutos[ieee] = bruto
+        self._guarda_ref(ieee, cfg["vref_mv"])
         return self._publica(ieee, cfg)
+
+    def gravados(self, ieee: str, valores: Dict[str, bytes]) -> None:
+        """A tela Configurar XBee mudou o nó: atualiza a cópia sem precisar ler tudo de novo."""
+        novos = {c: v for c, v in valores.items() if c in LEITURA}
+        if novos.get("AV") == b"\x02":
+            try:
+                novos["%V"] = self._cmd(ieee, "%V", opcional=True)
+            except (ErroNo, ConnectionError):
+                novos["%V"] = None
+        if ieee in self._brutos:
+            if novos:
+                self._lido(ieee, {**self._brutos[ieee], **novos})
+        elif "AV" in novos:
+            self._guarda_ref(ieee, referencia(novos["AV"], novos.get("%V"), True))
+
+    def esquecer(self, ieee: str) -> None:
+        """O nó pode ter mudado sem sabermos como: as telas leem de novo. A última referência continua valendo."""
+        self._brutos.pop(ieee, None)
+        if self.configs.pop(ieee, None):
+            self.gw.bridge.hub.emit("nodeConfig", {"endereco64": ieee, "config": None})
 
     # ---------- leitura ----------
     def _ler(self, ieee: str) -> Dict[str, bytes]:
-        return {c: self._cmd(ieee, c, opcional=c in OPCIONAIS) for c in LEITURA}
+        bruto = {c: self._cmd(ieee, c, opcional=c in OPCIONAIS) for c in LEITURA}
+        if bruto["AV"] == b"\x02":                 # a referência é a própria alimentação: mede em vez de supor 3,3 V
+            bruto["%V"] = self._cmd(ieee, "%V", opcional=True)
+        return bruto
 
     @staticmethod
     def _resumo(bruto: Dict[str, Optional[bytes]]) -> dict:
         n = {c: int.from_bytes(v, "big") if v else None for c, v in bruto.items()}
         hv = n["HV"] >> 8 if n["HV"] is not None else None
-        vref = VREF_AV.get(n["AV"], VREF_S2) if n["AV"] is not None else VREF_S2
+        vref = referencia(bruto["AV"], bruto.get("%V"), hv in XBEE3)
         return {
             "pinos": {c: {"modo": modo_do_valor(c, n[c]), "valor": n[c]} for c in PINOS},
             "pwm": {c: round((n[p["pwm"]] or 0) / 1023 * 100) for c, p in PINOS.items() if "pwm" in p},
-            "ir_ms": n["IR"], "ic": n["IC"], "vref_mv": vref,
+            "ir_ms": n["IR"], "ic": n["IC"], "vref_mv": vref, "av": n["AV"],
             "aceita_pwm": None if hv is None else hv in XBEE3,
             "hardware": None if hv is None else ("XBee 3" if hv in XBEE3 else f"XBee anterior ao 3 (HV {hv:02X})"),
             "dorme": bool(n["SM"]) if n["SM"] is not None else None,
@@ -141,7 +195,7 @@ class Configurador:
     def ler(self, ieee: str) -> dict:
         lock = self._exclusivo()
         try:
-            return self._lido(ieee, self._resumo(self._ler(ieee)))
+            return self._lido(ieee, self._ler(ieee))
         finally:
             lock.release()
 
@@ -207,7 +261,7 @@ class Configurador:
             except ErroNo as e:
                 raise ErroNo(f"{e} A configuração não foi concluída: leia o nó de novo antes de repetir.")
             novo = self._ler(ieee)
-            cfg = self._lido(ieee, self._resumo(novo))
+            cfg = self._lido(ieee, novo)
             if self.plano(novo, pedido):
                 raise ErroNo("O nó respondeu, mas a leitura de conferência não bate com o pedido. Leia o nó de novo.")
             if pedido["gravar"]:
@@ -235,6 +289,7 @@ class Configurador:
             cfg = self.configs.get(ieee)
             if cfg:
                 cfg["pinos"][cmd] = {"modo": SAIDA, "valor": valor}
+                self._brutos[ieee][cmd] = bytes([valor])
                 self._publica(ieee, cfg)
             return {"ligado": ligar}
         finally:

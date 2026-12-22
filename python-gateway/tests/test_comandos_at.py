@@ -9,7 +9,8 @@ import urllib.request
 from test_beesp import A, B, Base
 from gongomesh import comandos_at as at
 from gongomesh import xbee_api as xb
-from gongomesh.beesp import ErroNo
+from gongomesh import config as C
+from gongomesh.beesp import Configurador, ErroNo, referencia
 
 
 class CatalogoTests(unittest.TestCase):
@@ -164,6 +165,50 @@ class ComandosTests(Base):
             envia(dados)
         self.gw.link._write = intromete
         self.assertEqual(self.gw.link.at_value("NI"), b"CoordGongoMESH1")
+
+    def temperatura(self, no=None):
+        self.gw.bridge.samples.clear()
+        self.serial.envia_amostra(no or self.xb3)
+        fim = time.time() + 2
+        while not self.gw.bridge.samples and time.time() < fim:
+            time.sleep(0.01)
+        return self.gw.bridge.samples[A]["beesp"]["D3"]["valor"]
+
+    def test_mudar_a_referencia_nao_estraga_a_temperatura(self):
+        C.save_devices([{"ieee": A, "nome": "NO3", "token": "t"}])
+        self.cfg.configurar(A, {"pinos": {"D3": "analogico", "D4": "saida"}, "ir_ms": 0})
+        self.cfg.saida(A, "D4", True)
+        self.xb3.r["%V"] = b"\x0B\xB8"                       # alimentação real de 3,0 V, e não os 3,3 V nominais
+        for av, ref in (("2", 3000), ("1", 2500), ("0", 1250), ("2", 3000)):
+            self.at.gravar(A, {"AV": av}, False)
+            self.assertEqual((self.cfg.configs[A]["vref_mv"], self.cfg.configs[A]["av"]), (ref, int(av)))
+            self.assertEqual(C.load_devices()[0]["vref_mv"], ref)        # é a que a telemetria usa
+            self.assertAlmostEqual(self.temperatura(), 24, delta=1.5)
+        self.assertEqual(self.cfg.configs[A]["pinos"]["D4"]["valor"], 5)
+        self.assertEqual(self.cfg.configs[A]["hardware"], "XBee 3")
+
+    def test_referencia_sem_ter_lido_o_no_e_depois_de_reiniciar(self):
+        self.xb3.r["D3"] = b"\x02"
+        self.at.gravar(A, {"AV": "2"}, False)
+        self.assertNotIn(A, self.cfg.configs)
+        self.assertAlmostEqual(self.temperatura(), 24, delta=1.5)
+        self.gw.bridge.config = Configurador(self.gw)
+        self.assertAlmostEqual(self.temperatura(), 24, delta=1.5)
+
+    def test_depois_de_uma_acao_a_tela_le_de_novo_e_a_referencia_fica(self):
+        self.xb3.r["AV"], self.xb3.r["D3"] = b"\x01", b"\x02"
+        self.cfg.ler(A)
+        fila = self.gw.bridge.hub.subscribe()
+        self.at.executar(A, "FR", None)
+        self.assertNotIn(A, self.cfg.configs)
+        self.assertIn(("nodeConfig", {"endereco64": A, "config": None}), [fila.get_nowait() for _ in range(fila.qsize())])
+        self.assertAlmostEqual(self.temperatura(), 24, delta=1.5)
+
+    def test_xbee3_nunca_cai_na_referencia_do_s2(self):
+        self.assertEqual(referencia(None, None, True), 1250)
+        self.assertEqual(referencia(b"\x02", None, True), 3300)
+        self.assertEqual(referencia(b"\x02", b"\x0B\xB8", True), 3000)
+        self.assertEqual(referencia(None, None, False), 1200)
 
 
 del Base

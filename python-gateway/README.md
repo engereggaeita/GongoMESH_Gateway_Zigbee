@@ -44,6 +44,10 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 - Ver as telas sem XBee: `python3 gongomesh_gateway.py --demo` (nós simulados, nada vai para a SiriNEO).
 - A tela anterior continua em `/home-classico.html`.
 
+## Reiniciar pelo painel
+- Botão **Reiniciar**, no pé do menu. **Aplicação do gateway** fecha e abre o programa, já com os arquivos atuais da pasta, e a página recarrega sozinha. O login continua valendo.
+- **Só o rádio do coordenador** envia `FR` ao XBee do gateway. O que não foi gravado com `WR` se perde.
+
 ## Login
 - Um só, na tela `/login.html`, conferido no servidor. Vale para as telas, o `/admin` e a API.
 - Usuário e senha: `web_user`/`web_password` em `config/gateway_config.json`. Se estiverem vazios, o `install.sh` cria uma senha e a mostra no final.
