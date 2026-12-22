@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html ng-app="EngeBot">
+
+<head>
+    <title>Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="assets/images/favicon.png">
+
+    <!-- Angular Material / Bootstrap CSS Dependencies -->
+    <link rel="stylesheet" href="assets/css/angular-material.min.css" />
+    <link rel="stylesheet" href="assets/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="assets/css/font-awesome.min.css" />
+    <link rel="stylesheet" href="assets/css/ui-grid.min.css" />
+    <link rel="stylesheet" href="assets/css/vis-network.min.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=RobotoDraft:300,400,500,700,400italic">
+    <!-- link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" -->
+    <link rel="stylesheet" type="text/css" href="assets/css/main.css" />
+
+</head>
+
+<div id="overlay">
+    <div class="spinner"></div>
+</div>
+
+<body layout="column" ng-controller="DashboardController">
+
+    <div layout="row" flex>
+
+        <md-sidenav layout="column" class="md-sidenav-left md-whiteframe-z2" md-component-id="left" md-is-locked-open="$mdMedia('gt-sm')">
+
+            <div class="box-logo color-eng"></div>
+            <div class="box-store-title color-dark">
+                <p class="font-store-title">API de Comunicação Zigbee</p>
+            </div>
+
+            <md-content layout-padding style="background-color: #fff;">
+                <div>
+                    <form>
+                        <div class="form-group">
+                            <label for="portas">Porta Serial</label>
+                            <select id="portas" class="form-control" ng-model="porta" ng-init="porta = null">
+                                <option value="">Selecionar porta...</option>
+                                <option ng-repeat="porta in portas" value="{{porta}}">{{porta}}</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="baudrate">Velocidade Bauderate</label>
+                            <select id="baudrate" class="form-control" ng-model="baudrate" ng-init="baudrate = null">
+                                <option value="">Velocidade</option>
+                                <option ng-repeat="baudrate in baudrates" value="{{baudrate}}">{{baudrate}}</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <md-switch ng-model="conectar" aria-label="Conectar / Desconectar" ng-change="changeConnect(conectar)">
+                                {{messageConnect}}
+                            </md-switch>
+                        </div>
+                        <div class="form-group" style="text-align: center;">
+                            <button type="button" class="btn btn-primary" ng-click="refreshPorts()">Conectar</button>
+                        </div>
+                    </form>
+                </div>
+                <md-divider ng-repeat-end></md-divider>
+            </md-content>
+        </md-sidenav>
+
+        <div layout="column" flex id="content">
+            <!-- apply another layout="column" here so we only have scrolling on row content below -->
+            <md-content layout="column" flex>
+
+                <md-toolbar layout="row">
+                    <div class="md-toolbar-tools">
+                        <md-button ng-click="toggleSidenav('left')" hide-gt-sm class="md-icon-button">
+                            <md-icon arial-label="Menu" md-svg-icon="/assets/images/menu.svg">menu</md-icon>
+                        </md-button>
+                        <h1 class="slogan"><img src="assets/images/zigbee.svg" />Redes API ZigBee</h1>
+                        <div>
+                            <ul class="nav">
+                                <li class="dropdown">
+                                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Menu <span class="caret"></span></a>
+                                    <ul class="dropdown-menu">
+                                        <li class="dropdown-header">Gestão</li>
+                                        <li><a href="#">Dashboard</a></li>
+                                        <li><a href="#">Relatórios</a></li>
+                                        <li role="separator" class="divider"></li>
+                                        <li class="dropdown-header">Controle</li>
+                                        <li><a href="#">Monitoramento</a></li>
+                                        <li><a href="#">Atividades</a></li>
+                                    </ul>
+                                </li>
+                            </ul>
+                        </div>
+                        <span flex></span>
+                        <md-button class="toolbar-button" title="Configurações" aria-label="Configurações" ng-click="abrirConfiguracao()">
+                            <md-icon arial-label="Configurações" md-svg-icon="/assets/images/memory.svg">memory</md-icon>
+                        </md-button>
+                        <md-button class="toolbar-button" title="Notificações" aria-label="Notifications">
+                            <md-icon arial-label="Notificações" md-svg-icon="/assets/images/notifications.svg">notifications</md-icon>
+                            <span class="notifications-label">7</span>
+                        </md-button>
+                        <md-button class="md-raised md-default" ng-click="logout()">Sair</md-button>
+                    </div>
+                </md-toolbar>
+
+                <md-content class="content-panel-body" layout="column" flex id="out-of-stock-products">
+                    <div>
+                        <div class="panel panel-default">
+                            <div class="panel-body">
+                                <uib-tabset>
+                                    <uib-tab heading="Dispositivos">
+                                        <div class="row" style="margin: 10px;">
+                                            <p><i class="fa fa-wifi" aria-hidden="true" style="color:#26A65B;"></i>
+                                                <span>&nbsp;&nbsp;&nbsp;{{rowTable.length}} - Dispositivos localizados na rede ZigBee</span></p>
+                                        </div>
+                                        <div class="row" style="margin-bottom: 20px;">
+                                            <div class="col-xs-12 col-md-8">
+                                                <a title="Localizar dispositivos" style="margin-right: 10px;" ng-click="pesquisarNos()"><img src="/assets/images/xbee_search.png" /></a>
+                                                <div class="btn-group" role="group" aria-label="Basic example">
+                                                    <button type="button" class="btn btn-default" title="Rede ZigBee" ng-click="visualizarRedeZigBee()"><i class="fa fa-connectdevelop fa-lg" aria-hidden="true" style="color:#22A7F0;"></i></button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div id="grid1" ui-grid="gridOptions" class="grid" ui-grid-selection ui-grid-auto-resize ui-grid-pinning style="height:200px"></div>
+                                    </uib-tab>
+                                    <uib-tab heading="Comando AT Remoto">
+                                        <form>
+                                            <div class="row" style="margin: 10px;">
+                                                <div class="col-xs-12 col-md-8">
+                                                    <p>Liga/Desliga pinos em módulo remoto</p>
+                                                </div>
+                                            </div>
+                                            <div class="row" style="margin: 10px;">
+                                                <div class="col-xs-6 col-md-4">
+                                                    <label>Dispositivo remoto - selecionar abaixo o device conectado ao shield relé:</label><br />
+                                                    <select class="form-control" ng-model="device" ng-change="changeDevice(device)">
+                                                    <option value="">Selecione...</option>
+                                                    <option ng-repeat="device in rowTable" value="{{device.endereco64}}">{{device.ni}}</option>
+                                                </select>
+                                                </div>
+                                            </div>
+                                            <div class="row" style="margin: 10px;">
+                                                <div class="col-md-6">
+                                                    <div class="panel panel-default">
+                                                        <div class="panel-body">
+														
+														    <div class="form-group">
+                                                                <md-switch id="pin4" ng-model="pin4" aria-label="RSSI" ng-change="ligarPino(pin4, 'pin4')">
+                                                                    LED7 / PINO 7 / RELÉ 1
+                                                                </md-switch>
+                                                            </div>
+														
+														   <div class="form-group">
+                                                                <md-switch id="pin3" ng-model="pin3" aria-label="RSSI" ng-change="ligarPino(pin3, 'pin3')">
+                                                                    RSSI / PINO 6 / RELÉ 2
+                                                                </md-switch>
+                                                            </div>
+														
+														  <div class="form-group">
+                                                                <md-switch id="pin2" ng-model="pin2" aria-label="LED4" ng-change="ligarPino(pin2, 'pin2')">
+                                                                    LED4 / PINO 12 / RELÉ 3
+                                                                </md-switch>
+                                                            </div>
+															
+														
+                                                            <div class="form-group">
+															    <md-switch id="pin1" ng-model="pin1" aria-label="LED2" ng-change="ligarPino(pin1, 'pin1')">
+                                                                    LED2 / PINO 4 / RELÉ 4
+                                                                </md-switch>
+                                                            </div>
+															
+                                                          
+														</div>
+                                                    </div>
+                                                </div>
+												<div class="col-md-6" style="text-align: center;">
+                                                    <img ng-src="{{statusLed}}" width="200" height="200" />
+                                                </div>
+                                            </div>
+                                        </form>
+                                    </uib-tab>
+                                    <uib-tab heading="Leitura de botões">
+                                        <div class="row" style="margin-top: 10px;">
+                                            <div class="col-md-10">
+                                                <div class="alert alert-info" role="alert"><i class="fa fa-spinner fa-spin fa-fw"></i>Monitorando...</div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <button type="button" class="btn btn-default" ng-click="limparSamples()" title="Limpar" style="margin-top: 10px;"><i class="fa fa-trash-o" aria-hidden="true"></i> Limpar</button>
+                                            </div>
+                                        </div>
+                                        <div class="row">
+                                            <div class="col-md-12">
+                                                <br /><br />
+                                                <div id="cx_pushbutton" class="caixa-rolagem">
+                                                    <div class="media" ng-repeat="sample in digitalSamples" style="padding: 10px;">
+                                                        <div class="media-left" style="text-align: center;" ng-show="sample.digitalPorts.DIO11 != undefined">
+                                                            DIO11
+                                                            <a href="#">
+                                                                <img class="media-object" ng-src="assets/images/btn_{{sample.digitalPorts.DIO11}}.png" width="50" height="50">
+                                                            </a>
+                                                        </div>
+                                                        <div class="media-left" style="text-align: center;" ng-show="sample.digitalPorts.DIO10 != undefined">
+                                                            DIO10
+                                                            <a href="#">
+                                                                <img class="media-object" ng-src="assets/images/btn_{{sample.digitalPorts.DIO10}}.png" width="50" height="50">
+                                                            </a>
+                                                        </div>
+                                                        <div class="media-left" style="text-align: center;" ng-show="sample.digitalPorts.DIO4 != undefined">
+                                                            DIO4
+                                                            <a href="#">
+                                                                <img class="media-object" ng-src="assets/images/btn_{{sample.digitalPorts.DIO4}}.png" width="50" height="50">
+                                                            </a>
+                                                        </div>
+                                                        <div class="media-left" style="text-align: center;" ng-show="sample.digitalPorts.DIO7 != undefined">
+                                                            DIO7
+                                                            <a href="#">
+                                                                <img class="media-object" ng-src="assets/images/btn_{{sample.digitalPorts.DIO7}}.png" width="50" height="50">
+                                                            </a>
+                                                        </div>
+                                                        <div class="media-body">
+                                                            <h5 class="media-heading">Dispositivo: {{sample.device}}</h5>
+                                                            <strong>Endereço:</strong> {{sample.endereco64}}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </uib-tab>
+                                    <uib-tab heading="Sensores Analógicos">
+                                        <div class="row" style="margin: 10px;">
+                                            <div class="col-md-4">
+                                                <label>Dispositivo remoto:</label><br />
+                                                <select class="form-control" ng-model="device" ng-change="changeDevice(device)">
+                                                    <option value="">Selecione...</option>
+                                                    <option ng-repeat="device in rowTable" value="{{device.endereco64}}">{{device.ni}}</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label>Tempo:</label><br />
+                                                <select class="form-control" ng-model="tempo">
+                                                    <option value="">Selecione...</option>
+                                                    <option ng-repeat="t in tempoIR" value="{{t}}">{{t}}</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label>Unidade:</label><br />
+                                                <select class="form-control" ng-model="undTempo">
+                                                    <option value="">Selecione...</option>
+                                                    <option value="1">Hora</option>
+                                                    <option value="2">Minuto</option>
+                                                    <option value="3">Segundo</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="form-group" style="margin-top: 30px;">
+                                                    <md-switch id="ir1" aria-label="IR">
+                                                        Desativado
+                                                    </md-switch>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="row" style="margin: 10px;">
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default">
+                                                    <div class="panel-heading" style="text-align: center;">Potenciômetro 1</div>
+                                                    <div class="panel-body">
+                                                        <!-- Injecting radial gauge -->
+                                                        <canvas id="gauge1" data-type="radial-gauge" data-width="250" data-height="250" data-units="m³" data-title="Potenciometro 1" data-value="{{analogSamples.pot1}}" data-min-value="0" data-max-value="1023" data-major-ticks="0,100,200,300,400,500,600,700,800,900,1023"
+                                                            data-minor-ticks="2" data-stroke-ticks="false" data-highlights='[{"from": 200, "to": 600, "color": "rgba(251, 253, 134, .75)"},{"from": 600, "to": 800, "color": "rgba(247, 202, 24, .75)"},{"from": 800, "to": 1023, "color": "rgba(200, 50, 50, .75)"}]'
+                                                            data-value-box="true" data-animation-rule="bounce" data-animation-duration="500" data-font-value="Led" data-animated-value="true">
+                                                    </canvas>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default">
+                                                    <div class="panel-heading" style="text-align: center;">Potenciômetro 2</div>
+                                                    <div class="panel-body">
+                                                        <!-- Injecting radial gauge -->
+                                                        <canvas id="gauge2" data-type="radial-gauge" data-width="250" data-height="250" data-units="m³" data-title="Potenciometro 2" data-value="{{analogSamples.pot2}}" data-min-value="0" data-max-value="1023" data-major-ticks="0,100,200,300,400,500,600,700,800,900,1023"
+                                                            data-minor-ticks="2" data-stroke-ticks="false" data-highlights='[{"from": 200, "to": 600, "color": "rgba(251, 253, 134, .75)"},{"from": 600, "to": 800, "color": "rgba(247, 202, 24, .75)"},{"from": 800, "to": 1023, "color": "rgba(200, 50, 50, .75)"}]'
+                                                            data-value-box="true" data-animation-rule="bounce" data-animation-duration="500" data-font-value="Led" data-animated-value="true">
+                                                    </canvas>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default">
+                                                    <div class="panel-heading" style="text-align: center;">Umidade Relativa</div>
+                                                    <div class="panel-body">
+                                                        <!-- Injecting radial gauge -->
+                                                        <canvas id="gauge3" data-type="radial-gauge" data-width="250" data-height="250" data-units="%" data-title="Umidade" data-value="{{analogSamples.umidade}}" data-min-value="0" data-max-value="100" data-major-ticks="0,10,20,30,40,50,60,70,80,90,100" data-minor-ticks="2"
+                                                            data-stroke-ticks="false" data-highlights='false' data-color-plate="#52B3D9" data-color-title="#fff" data-color-major-ticks="#fff" data-color-minor-ticks="#fff" data-color-numbers="#fff" data-color-units="#fff"
+                                                            data-value-box="true" data-animation-rule="bounce" data-animation-duration="500" data-font-value="Led" data-animated-value="true">
+                                                    </canvas>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="row" style="margin: 10px;">
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default">
+                                                    <div class="panel-heading" style="text-align: center;">Luminosidade</div>
+                                                    <div class="panel-body">
+                                                        <!-- Injecting radial gauge -->
+                                                        <!-- Injecting radial gauge -->
+                                                        <canvas id="gauge3" data-type="radial-gauge" data-width="250" data-height="400" data-units="Lux" data-title="Luminosidade" data-value="{{analogSamples.luminosidade}}" data-min-value="0" data-max-value="1280" data-major-ticks="0,180,360,540,720,900,1080,1280"
+                                                            data-minor-ticks="2" data-stroke-ticks="false" data-highlights='[{"from": 0, "to": 180, "color": "rgba(255, 255, 255, .75)"},{"from": 180, "to": 540, "color": "rgba(248, 249, 249, .75)"},{"from": 540, "to": 900, "color": "rgba(108, 109, 109, .75)"},{"from": 900, "to": 1280, "color": "rgba(44, 45, 45, .75)"}]'
+                                                            data-color-plate="#F5D76E" data-color-title="#333" data-color-major-ticks="#333" data-color-minor-ticks="#333" data-color-numbers="#333" data-color-units="#333" data-value-box="true" data-animation-rule="bounce"
+                                                            data-animation-duration="500" data-font-value="Led" data-animated-value="true">
+                                                    </canvas>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default">
+                                                    <div class="panel-heading" style="text-align: center;">Temperatura</div>
+                                                    <div class="panel-body">
+                                                        <!-- Injecting radial gauge -->
+                                                        <canvas data-type="linear-gauge" data-width="120" data-height="400" data-units="°C" data-title="Temperatura" data-min-value="0" data-start-angle="90" data-ticks-angle="180" data-value-box="true" data-max-value="220" data-major-ticks="0,20,40,60,80,100,120,140,160,180,200,220"
+                                                            data-minor-ticks="2" data-stroke-ticks="true" data-highlights='[ {"from": 100, "to": 220, "color": "rgba(200, 50, 50, .75)"} ]' data-color-plate="#fff" data-border-shadow-width="0" data-borders="false"
+                                                            data-needle-type="arrow" data-needle-width="2" data-needle-circle-size="7" data-needle-circle-outer="true" data-needle-circle-inner="false" data-animation-duration="1500" data-animation-rule="linear"
+                                                            data-bar-width="10" data-value="{{analogSamples.temperatura}}"></canvas>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-4">
+                                                <div class="panel panel-default" style="min-width: 280px;height: 475px;">
+                                                    <div class="panel-heading" style="text-align: center;">índice Pluviométrico</div>
+                                                    <div class="panel-body" style="text-align: center;">
+                                                        <svg id="fillgauge1" width="250" height="380" style="padding-top: 5px;"></svg>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                    </uib-tab>
+                                </uib-tabset>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="float: both;margin-top: 20px;">
+                            <div class="panel panel-default">
+                                <div class="panel-heading">
+                                    <i class="fa fa-terminal" aria-hidden="true"></i>
+                                    <span>&nbsp;Terminal</span>
+                                </div>
+                                <div class="panel-body">
+                                    <button type="button" class="btn btn-default" ng-click="limparTerminal()" title="Limpar"><i class="fa fa-trash-o" aria-hidden="true"></i> Limpar</button>
+                                    <div id="terminal"></div>
+                                </div>
+                            </div>
+                        </div>
+                </md-content>
+            </md-content>
+            </div>
+        </div>
+
+        <!-- Modal -->
+        <div class="modal fade" id="dlgConfiguracao" tabindex="-1" role="dialog" aria-labelledby="myModalLabel">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Fechar"><span aria-hidden="true">&times;</span></button>
+                        <h4 class="modal-title" id="myModalLabel">
+                            <md-icon arial-label="Configurações" md-svg-icon="/assets/images/memory_black.svg">memory</md-icon>&nbsp;&nbsp;&nbsp;Configurações
+                        </h4>
+                    </div>
+                    <div class="modal-body">
+                        <uib-tabset>
+                            <uib-tab heading="Porta Serial">
+                                <div class="form-group">
+                                    <label for="bitsDados">Bit de dados</label>
+                                    <select id="bitsDados" class="form-control" ng-model="bitDados" ng-init="bitDados = null">
+                                <option value="">Selecionar...</option>
+                                <option ng-repeat="bitDados in bitsDados" value="{{bitDados}}">{{bitDados}}</option>
+                            </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="paridade">Paridade</label>
+                                    <select id="paridade" class="form-control" ng-model="paridade" ng-init="paridade = null">
+                                <option value="">Selecionar...</option>
+                                <option ng-repeat="paridade in paridades" value="{{paridade}}">{{paridade}}</option>
+                            </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="bitsParada">Bits de parada</label>
+                                    <select id="bitsParada" class="form-control" ng-model="bitParada" ng-init="bitParada = null">
+                                <option value="">Selecionar...</option>
+                                <option ng-repeat="bitParada in bitsParada" value="{{bitParada}}">{{bitParada}}</option>
+                            </select>
+                                </div>
+                            </uib-tab>
+                            <uib-tab heading="Dispositivos">
+                                Sem conteudo...
+                            </uib-tab>
+                        </uib-tabset>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">Fechar</button>
+                        <button type="button" class="btn btn-primary">Salvar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Modal -->
+        <div class="modal fade" id="dlgRedeZigBee" tabindex="-1" role="dialog" aria-labelledby="myModalLabel">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Fechar"><span aria-hidden="true">&times;</span></button>
+                        <h4 class="modal-title" id="myModalLabel">
+                            <i class="fa fa-connectdevelop fa-lg" aria-hidden="true" style="color:#22A7F0;"></i>&nbsp;&nbsp;&nbsp;Topologia da Rede ZigBee
+                        </h4>
+                    </div>
+                    <div class="modal-body">
+                        <div id="zigbee-network"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">Fechar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+		
+		
+        <!-- Angular / Material / Bootstrap / JQuery JS Dependencies on bottom of page to reduce initial load time -->
+        <script src="assets/js/jquery.min.js"></script>
+        <script src="assets/js/bootstrap.min.js"></script>
+        <script src="/assets/js/vis.min.js"></script>
+        <script src="assets/js/angular.min.js"></script>
+        <script src="assets/js/angular-animate.min.js"></script>
+        <script src="assets/js/angular-aria.min.js"></script>
+        <script src="assets/js/angular-material.min.js"></script>
+        <script src="assets/js/ui-bootstrap.min.js"></script>
+        <script src="assets/js/ui-grid.min.js"></script>
+        <script src="/socket.io/socket.io.js"></script>
+        <script src="assets/js/gauge.min.js"></script>
+        <script src="assets/js/c3.min.js" type="text/javascript"></script>
+        <script src="app/app.js"></script>
+        <script src="app/services/api.service.js"></script>
+        <script src="app/controllers/api.controller.js"></script>
+        <script src="assets/js/d3.v3.min.js" type="text/javascript"></script>
+        <script src="assets/js/liquidFillGauge.js" type="text/javascript"></script>
+        <script src="assets/js/main.js" type="text/javascript"></script>
+
+        <script type="text/javascript">
+            // for prototype use only - removing the hardcoded selected class when you click another link
+            $(document).ready(function() {
+                $(".nav li:not(.panel) > a").click(function() {
+                    $("a").removeClass("selected");
+                });
+                var config1 = liquidFillGaugeDefaultSettings();
+                config1.circleThickness = 0.15;
+                config1.textVertPosition = 0.2;
+                config1.waveAnimateTime = 1000;
+                config1.textVertPosition = 0.8;
+                config1.waveHeight = 0.05;
+                config1.waveAnimate = true;
+                config1.waveRise = false;
+                config1.waveHeightScaling = false;
+                config1.waveOffset = 0.25;
+                config1.textSize = 0.75;
+                config1.waveCount = 3;
+                var gauge1 = loadLiquidFillGauge("fillgauge1", 55, config1);
+                window.setInterval(function() {
+                    gauge1.update(NewValue());
+                }, 5000);
+            });
+
+            function NewValue() {
+                if (Math.random() > .5) {
+                    return Math.round(Math.random() * 100);
+                } else {
+                    return (Math.random() * 100).toFixed(1);
+                }
+            }
+            window.setInterval(function() {
+                var elem = document.getElementById('terminal');
+                elem.scrollTop = elem.scrollHeight;
+            }, 1000);
+
+            window.setInterval(function() {
+                var elem = document.getElementById('cx_pushbutton');
+                elem.scrollTop = elem.scrollHeight;
+            }, 1000);
+
+            var overlay = document.getElementById("overlay");
+            setTimeout(
+                function asyncBootstrap() {
+                    overlay.style.display = 'none';
+                },
+                (2 * 1000)
+            );
+        </script>
+</body>
+
+</html>
