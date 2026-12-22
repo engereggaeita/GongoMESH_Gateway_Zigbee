@@ -11,7 +11,7 @@ mkdir -p "$DIR"/{config,data,log}
 chmod 600 "$DIR"/config/*.json
 
 # Painel sem senha: cria uma. Quem já definiu a sua não é alterado.
-NEW_PASS="$(python3 - "$DIR/config/gateway_config.json" <<'PY'
+ACESSO="$(python3 - "$DIR/config/gateway_config.json" <<'PY'
 import json, os, secrets, sys
 path = sys.argv[1]
 with open(path, encoding="utf-8") as f:
@@ -23,7 +23,10 @@ if not (cfg.get("web_user") and cfg.get("web_password")):
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
     os.replace(tmp, path)
-    print(f"usuário {cfg['web_user']}  senha {cfg['web_password']}")
+    senha = cfg["web_password"] + "   (ANOTE: ela só aparece agora)"
+else:
+    senha = "a mesma que você já usa"
+print(f"  Usuário: {cfg['web_user']}\n  Senha:   {senha}")
 PY
 )"
 
@@ -52,7 +55,7 @@ sudo systemctl enable gongomesh-gateway
 sudo systemctl restart gongomesh-gateway
 sudo ufw allow 8080/tcp 2>/dev/null || true
 echo
-echo "OK. Dashboard: http://$(hostname -I | awk '{print $1}'):8080   (login: engebot / engebot)"
-echo "Admin SiriNEO: http://$(hostname -I | awk '{print $1}'):8080/admin"
-[ -z "$NEW_PASS" ] || echo "ANOTE o acesso ao painel (pedido pelo navegador): $NEW_PASS"
-echo "Logs: journalctl -u gongomesh-gateway -f"
+echo "Pronto. Abra no navegador: http://$(hostname -I | awk '{print $1}'):8080"
+echo "$ACESSO"
+echo
+echo "(Se algo falhar, veja os registros: journalctl -u gongomesh-gateway -f)"

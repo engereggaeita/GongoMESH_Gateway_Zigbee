@@ -183,3 +183,20 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .g .palco canvas{border-radius:10px}
 
 .tema select{height:40px;font-size:13px}
+
+.login{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.login-caixa{width:100%;max-width:400px;display:flex;flex-direction:column;gap:16px;background:var(--card);border:1px solid var(--borda);border-radius:12px;padding:32px 28px 20px}
+.login-caixa>img{width:210px;align-self:center}
+.login-caixa h1{font-size:16px;font-weight:600;text-align:center;margin-bottom:4px}
+.login-campo{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--texto2)}
+.login-campo input{height:46px;width:100%;padding:0 14px;border:1px solid var(--borda);border-radius:8px;background:var(--campo);color:var(--texto);font-size:16px;font-weight:400}
+.login-opcoes{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--texto2)}
+.login-opcoes label{display:flex;align-items:center;gap:7px;min-height:28px;cursor:pointer}
+.login-opcoes input{width:16px;height:16px;accent-color:var(--azul)}
+.login-erro{color:var(--erro);font-size:13px;font-weight:600}
+.login-caixa .btn{min-height:46px;font-size:15px}
+.login-caixa details{font-size:13px;color:var(--texto2)}
+.login-caixa summary{color:var(--marca);cursor:pointer;text-align:center;list-style:none}
+.login-caixa summary::-webkit-details-marker{display:none}
+.login-caixa details p{margin-top:8px}.login-caixa code{overflow-wrap:anywhere;color:var(--texto)}
+.login-caixa footer{border-top:1px solid var(--borda);padding-top:14px;text-align:center;font-size:12px;color:var(--mudo)}

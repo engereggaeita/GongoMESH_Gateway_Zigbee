@@ -165,9 +165,6 @@
          */
         $scope.inicializar = function() {
             $scope.refreshPorts();
-            if (sessionStorage.getItem('token') == null) {
-                window.location.replace('/login.html');
-            }
             montarRedeZigBee();
         };
         $scope.inicializar();
@@ -342,8 +339,7 @@
         };
 
         $scope.logout = function() {
-            sessionStorage.removeItem('token');
-            window.location.replace('login.html');
+            fetch('/sair', { method: 'POST' }).finally(function() { window.location.replace('/login.html'); });
         };
     }
 })();

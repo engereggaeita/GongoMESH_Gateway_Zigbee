@@ -1,6 +1,4 @@
-"""Painel web do gateway (stdlib) + API JSON. Escapa todo HTML e suporta Basic Auth opcional."""
-import base64
-import hmac
+"""Painel web do gateway (stdlib) + API JSON. Escapa todo HTML e exige login quando há usuário e senha na configuração."""
 import html
 import json
 import mimetypes
@@ -8,16 +6,21 @@ import os
 import queue
 import threading
 import urllib.parse
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
 from . import beesp
 from . import config as C
 from . import provision
+from .acesso import COOKIE, Acesso
 
 esc = html.escape
 LOGO = os.path.join(C.BASE, "logo.png")
 DASHBOARD_DIR = os.path.join(C.BASE, "dashboard")
+# o que a tela de login precisa antes de alguém entrar; todo o resto exige sessão
+PUBLICOS = {"/login.html", "/app/controllers/autenticacao.js", "/painel/painel.css", "/painel/logo.png",
+            "/painel/icone.png", "/painel/inter.woff2", "/painel/fa-solid-900.woff2"}
 
 CSS = """
 :root{--bg:#0a0c10;--p:#12161f;--p2:#181e2a;--b:#232c3d;--g:#00c853;--gd:#009624;--y:#4fc3f7;--t:#e6edf3;--m:#8b949e}
@@ -74,13 +77,17 @@ setInterval(() => { if (!editando) location.reload(); }, 15000);
 </script>"""
 
 
+SAIR = ('<form class="inline" method="POST" action="/sair"><button class="s" style="margin:0 0 0 14px;padding:5px 12px">'
+        'Sair</button></form>')
+
+
 def page(gw, body: str, msg: str = "") -> str:
     logo = '<img src="/logo.png" alt="">' if os.path.exists(LOGO) else ""
     return f"""<!DOCTYPE html><html lang="pt-br"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GongoMESH Gateway</title><style>{CSS}</style></head><body>
 <div class="top"><div>{logo}<h1 style="display:inline">GongoMESH <span>Zigbee Gateway</span> <small style="color:var(--m)">v{__version__}</small></h1></div>
-<div><a href="/home.html" style="color:var(--g);margin-right:14px">← Dashboard</a><span class="pill on">PAN {esc(gw.cfg['pan_id'])} • CH {esc(str(gw.cfg['channel']))}</span></div></div>
+<div><a href="/home.html" style="color:var(--g);margin-right:14px">← Dashboard</a><span class="pill on">PAN {esc(gw.cfg['pan_id'])} • CH {esc(str(gw.cfg['channel']))}</span>{SAIR if gw.cfg.get('web_user') else ''}</div></div>
 <div class="wrap">{('<div class="card">' + msg + '</div>') if msg else ''}{body}</div>{AUTO_REFRESH}</body></html>"""
 
 
@@ -149,35 +156,63 @@ def render_home(gw, msg: str = "", adopt: str = "") -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    gw = None  # definido em serve()
+    gw = None  # definidos em serve()
+    acesso = None
 
     # ---- util ----
+    def _codigo(self) -> str:
+        try:
+            m = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        except CookieError:
+            m = None
+        return m.value if m else ""
+
     def _authorized(self) -> bool:
-        user, pw = self.gw.cfg.get("web_user", ""), self.gw.cfg.get("web_password", "")
-        if not user:
-            return True
-        h = self.headers.get("Authorization", "")
-        if h.startswith("Basic "):
-            try:
-                u, _, p = base64.b64decode(h[6:]).decode().partition(":")
-                return (hmac.compare_digest(u.encode(), user.encode())
-                        and hmac.compare_digest(p.encode(), pw.encode()))
-            except Exception:
-                return False
-        return False
+        return self.acesso.valida(self._codigo())
 
     def _send(self, code, body, ctype="text/html; charset=utf-8", headers=None):
         data = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        for k, v in (headers or {}).items():
+        for k, v in {"Cache-Control": "no-store", **(headers or {})}.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
     def _deny(self):
-        self._send(401, "Autenticação necessária", headers={"WWW-Authenticate": 'Basic realm="GongoMESH"'})
+        """Sem sessão: página vai para a tela de login; dados respondem 401 (sem abrir a janela do navegador)."""
+        caminho = urllib.parse.urlparse(self.path).path
+        if caminho in ("/", "/admin") or caminho.lower().endswith(".html"):
+            volta = urllib.parse.quote(self.path if self.command == "GET" else "/admin", safe="")
+            return self._send(303, "", headers={"Location": f"/login.html?volta={volta}"})
+        if self.command == "POST" and caminho in ("/save", "/device_add", "/device_delete", "/action"):
+            return self._send(303, "", headers={"Location": "/login.html?volta=%2Fadmin"})
+        self._json(401, {"ok": False, "erro": "Sua sessão terminou. Entre de novo."})
+
+    def _entrar(self, raw_body: str):
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            return self._json(415, {"ok": False, "erro": "Envie JSON."})
+        ip = self.client_address[0]
+        espera = self.acesso.espera(ip)
+        if espera:
+            return self._json(429, {"ok": False, "erro": f"Muitas tentativas. Espere {espera} segundos e tente de novo."})
+        try:
+            d = json.loads(raw_body or "{}")
+            res = self.acesso.entrar(str(d["usuario"]), str(d["senha"]), d.get("lembrar") is True, ip)
+        except (KeyError, TypeError, ValueError):
+            return self._json(400, {"ok": False, "erro": "Pedido inválido."})
+        if not res:
+            return self._json(401, {"ok": False, "erro": "Usuário ou senha incorretos."})
+        codigo, dura = res
+        validade = f"; Max-Age={dura}" if d.get("lembrar") is True else ""
+        self._send(200, '{"ok": true}', "application/json",
+                   {"Set-Cookie": f"{COOKIE}={codigo}; Path=/; HttpOnly; SameSite=Lax{validade}"})
+
+    def _sair(self):
+        self.acesso.sair(self._codigo())
+        self._send(303, "", headers={"Location": "/login.html",
+                                     "Set-Cookie": f"{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"})
 
     def _json(self, code, obj):
         self._send(code, json.dumps(obj, ensure_ascii=False), "application/json")
@@ -216,10 +251,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- GET ----
     def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path in PUBLICOS:
+            return self._static(u.path)
+        if u.path == "/api/acesso":
+            return self._json(200, {"dentro": self._authorized(), "versao": __version__})
         if not self._authorized():
             return self._deny()
         gw = self.gw
-        u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/logo.png" and os.path.exists(LOGO):
             return self._send(200, open(LOGO, "rb").read(), "image/png")
@@ -234,7 +273,7 @@ class Handler(BaseHTTPRequestHandler):
             cadastrados = [d["ieee"].lower() for d in C.load_devices()]
             return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": cadastrados,
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
-                                    "demo": gw.demo, "status": gw.status()})
+                                    "demo": gw.demo, "login": self.acesso.exigido(), "status": gw.status()})
         if u.path == "/healthz":
             ok = gw.link.connected
             return self._send(200 if ok else 503, "ok" if ok else "serial desconectada", "text/plain")
@@ -287,11 +326,15 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- POST ----
     def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        raw_body = self.rfile.read(min(n, 65536)).decode("utf-8", "replace")
+        if self.path == "/api/entrar":
+            return self._entrar(raw_body)
+        if self.path == "/sair":
+            return self._sair()
         if not self._authorized():
             return self._deny()
         gw = self.gw
-        n = int(self.headers.get("Content-Length", 0) or 0)
-        raw_body = self.rfile.read(min(n, 65536)).decode("utf-8")
         if self.path.startswith("/api/no/"):
             return self._node_api(raw_body)
         if self.path == "/socket/emit":
@@ -381,6 +424,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(gw) -> ThreadingHTTPServer:
     Handler.gw = gw
+    Handler.acesso = Acesso(lambda: gw.cfg)
     srv = ThreadingHTTPServer((gw.cfg["web_host"], gw.cfg["web_port"]), Handler)
     threading.Thread(target=srv.serve_forever, name="web", daemon=True).start()
     return srv

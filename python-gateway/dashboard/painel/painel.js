@@ -2,7 +2,6 @@
    Lê o estado em /api/painel, recebe mudanças por /events e comanda os nós em /api/no/<ação>. */
 (function () {
   'use strict';
-  if (sessionStorage.getItem('token') === null) { location.replace('login.html'); return; }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -21,10 +20,16 @@
   const nomeNo = (id) => (S.nos[id] && S.nos[id].ni) || (id || '').toUpperCase();
 
   // ---------- comunicação ----------
+  // sessão terminada: volta à tela de login e, depois dela, a esta mesma tela
+  async function pedir(url, op) {
+    const resp = await fetch(url, op);
+    if (resp.status === 401) { location.replace('/login.html?volta=%2Fhome.html' + location.hash); return new Promise(() => {}); }
+    return resp;
+  }
   async function no(acao, dados) {
     let r;
     try {
-      const resp = await fetch('/api/no/' + acao, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no: S.no, ...dados }) });
+      const resp = await pedir('/api/no/' + acao, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no: S.no, ...dados }) });
       r = await resp.json();
     } catch (e) { r = { ok: false, erro: 'O gateway não respondeu. Confira se ele está ligado e na rede.' }; }
     if (!r.ok) avisar(r.erro, true);
@@ -316,7 +321,7 @@
   async function pesquisar() {
     S.pesquisando = true; desenhar();
     let r;
-    try { r = await (await fetch('/socket/emit', { method: 'POST', body: JSON.stringify({ event: 'atCommand', data: { comando: 'ATND' } }) })).json(); } catch (e) { r = { ok: false, erro: 'o gateway não respondeu' }; }
+    try { r = await (await pedir('/socket/emit', { method: 'POST', body: JSON.stringify({ event: 'atCommand', data: { comando: 'ATND' } }) })).json(); } catch (e) { r = { ok: false, erro: 'o gateway não respondeu' }; }
     if (!r.ok) { S.pesquisando = false; avisar('Não foi possível pesquisar: ' + r.erro + '.', true); desenhar(); return; }
     setTimeout(() => { if (S.pesquisando) { S.pesquisando = false; mudou('nos'); } }, 15000);
   }
@@ -415,12 +420,12 @@
     $('serial-detalhe').textContent = s ? `${s.serial.porta}, PAN ${S.pan}` : '';
   }
   async function carregar() {
-    const r = await (await fetch('/api/painel')).json();
+    const r = await (await pedir('/api/painel')).json();
     S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.configs = r.configs; S.coordenador = r.coordenador; S.pan = r.pan_id;
     S.nos = Object.fromEntries(r.nos.map((n) => [n.endereco64, n]));
     Object.values(r.amostras).forEach((f) => { if (!S.amostras[f.endereco64] || S.amostras[f.endereco64].ts !== f.ts) amostra(f); });
     if (!S.nos[S.no]) S.no = Object.keys(S.nos).length === 1 ? Object.keys(S.nos)[0] : S.no;
-    $('versao').textContent = 'v' + r.versao; $('demo').hidden = !r.demo;
+    $('versao').textContent = 'v' + r.versao; $('demo').hidden = !r.demo; $('btn-sair').hidden = !r.login;
     status(r.status);
   }
   function ouvir() {
@@ -460,7 +465,7 @@
   addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('menu-aberto'); });
   addEventListener('hashchange', () => ir(location.hash.slice(1)));
   $('tema').onchange = (e) => tema(e.target.value);
-  $('btn-sair').onclick = () => { sessionStorage.removeItem('token'); location.replace('login.html'); };
+  $('btn-sair').onclick = async () => { try { await fetch('/sair', { method: 'POST' }); } catch (e) { /* o login avisa se o gateway sumiu */ } location.replace('/login.html'); };
   $('btn-terminal').onclick = () => {
     const a = $('terminal').classList.toggle('aberto'); $('btn-terminal').setAttribute('aria-expanded', a);
     if (a) $('terminal-linhas').scrollTop = $('terminal-linhas').scrollHeight;
@@ -471,5 +476,5 @@
   if (lembrar('gm-menu') === '0') document.body.classList.add('menu-oculto');
   carregar().catch(() => { status(null); avisar('Não consegui falar com o gateway. Recarregue a página em alguns segundos.', true); })
     .then(() => { ir(location.hash.slice(1)); ouvir(); });
-  setInterval(async () => { try { status(await (await fetch('/api/status')).json()); } catch (e) { status(null); } }, 10000);
+  setInterval(async () => { try { status(await (await pedir('/api/status')).json()); } catch (e) { status(null); } }, 10000);
 })();

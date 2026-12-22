@@ -1,4 +1,4 @@
-# GongoMESH Zigbee Gateway v2.2 (SiriNEO Things)
+# GongoMESH Zigbee Gateway v2.3 (SiriNEO Things)
 
 Um serviço só no Raspberry: coordenador XBee (modo API) → telemetria → fila persistente → SiriNEO Things,
 com as telas no padrão da SiriNEO Things na página inicial e o painel de cadastro em `/admin`.
@@ -16,7 +16,7 @@ O Python é o único dono da porta serial. O Dashboard recebe os mesmos eventos 
     git clone https://github.com/engereggaeita/GongoMESH_Gateway_Zigbee.git
     cd GongoMESH_Gateway_Zigbee/python-gateway
     bash deploy/install.sh
-Depois abra `http://IP-DO-RASPBERRY:8080` (login do Dashboard: `engebot` / `engebot`).
+Depois abra `http://IP-DO-RASPBERRY:8080` e entre com o usuário e a senha que o instalador mostra no final.
 Para atualizar: `git pull && bash deploy/install.sh`.
 
 ## Primeiro uso
@@ -36,6 +36,12 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 - Ver as telas sem XBee: `python3 gongomesh_gateway.py --demo` (nós simulados, nada vai para a SiriNEO).
 - A tela anterior continua em `/home-classico.html`.
 
+## Login
+- Um só, na tela `/login.html`, conferido no servidor. Vale para as telas, o `/admin` e a API.
+- Usuário e senha: `web_user`/`web_password` em `config/gateway_config.json`. Se estiverem vazios, o `install.sh` cria uma senha e a mostra no final.
+- A sessão fica em um cookie (`HttpOnly`) por 12 h, ou 30 dias com "Lembrar-me". Trocar a senha encerra todas. Cinco erros seguidos pedem 30 s de espera.
+- Scripts: `POST /api/entrar` com `{"usuario": "...", "senha": "..."}` e reenvie o cookie. O Basic Auth da v2.2 não é mais aceito.
+
 ## O que mudou no Dashboard original
 - `localhost:3000` → endereços relativos; `/socket.io/socket.io.js` → `gm-socket.js`.
 - A seleção de porta/velocidade é informativa: quem define é o `/admin` (o gateway mantém a serial aberta 24 h).
@@ -49,8 +55,6 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 ## Limitações conhecidas
 - Ainda não testado com o XBee e a BEESP MF reais (testado com XBee simulado em porta serial virtual).
 - Fórmulas de temperatura/umidade (copiadas do frame-parser.js original) a confirmar com leituras reais.
-- O login do Dashboard (`engebot`/`engebot`) é só da tela. Quem protege o servidor é `web_user`/`web_password` em
-  `config/gateway_config.json` (vale para o Dashboard e o `/admin`). Se estiverem vazios, o `install.sh` cria uma senha e a mostra no final.
 - Leituras entregues com mais de 30 s de atraso levam o campo `medido_em` (UTC). Falta confirmar se a SiriNEO o usa.
 - Sem HTTPS: use VPN (Tailscale) para acesso fora da rede local.
 - Nome do coordenador: alfanumérico, ≤ 20 caracteres (firmware 1014).

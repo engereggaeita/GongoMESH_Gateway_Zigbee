@@ -239,12 +239,6 @@ class WebTests(unittest.TestCase):
         _, html = self.post("/save", {"nome_no": "nome_invalido"})
         self.assertIn("Nome inválido", html)
 
-    def test_basic_auth(self):
-        self.gw.cfg["web_user"], self.gw.cfg["web_password"] = "u", "p"
-        with self.assertRaises(urllib.error.HTTPError) as cm:
-            self.get("/admin")
-        self.assertEqual(cm.exception.code, 401)
-
 
 class NoiseAndIdentTests(unittest.TestCase):
     def test_node_ident_layout(self):
@@ -367,18 +361,6 @@ class OutboxFixTests(unittest.TestCase):
 class PanelFixTests(unittest.TestCase):
     setUp = WebTests.setUp
     tearDown = WebTests.tearDown
-
-    def test_accented_password(self):
-        import base64
-        self.gw.cfg["web_user"], self.gw.cfg["web_password"] = "josé", "ação"
-        def status(pw):
-            h = {"Authorization": "Basic " + base64.b64encode(f"josé:{pw}".encode()).decode()}
-            try:
-                with urllib.request.urlopen(urllib.request.Request(self.base + "/admin", headers=h)) as r:
-                    return r.status
-            except urllib.error.HTTPError as e:
-                return e.code
-        self.assertEqual((status("ação"), status("acao")), (200, 401))
 
     def test_no_forced_refresh(self):
         with urllib.request.urlopen(self.base + "/admin") as r:
