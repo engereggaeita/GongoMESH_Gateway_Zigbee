@@ -51,7 +51,7 @@ def mask(tok: str) -> str:
 
 
 def portas(gw) -> list:
-    """Portas seriais que existem agora, mais a que está em uso."""
+    """Portas seriais que existem agora, mais a que está em uso. /dev/serial0 é um apelido: a porta real dele não se repete."""
     achadas = [gw.cfg["serial_port"]]
     if not gw.demo:
         achadas += [p for p in ("/dev/serial0",) if os.path.exists(p)]     # XBee nos pinos do Raspberry
@@ -60,7 +60,15 @@ def portas(gw) -> list:
             achadas += sorted(p.device for p in list_ports.comports())
         except ImportError:
             pass
-    return list(dict.fromkeys(achadas))
+    reais = {}
+    for p in achadas:
+        reais.setdefault(os.path.realpath(p), p)
+    return list(reais.values())
+
+
+def situacao(gw) -> dict:
+    """Estado do gateway com as portas; `usb` dá o nome de cada adaptador."""
+    return {**gw.status(), "portas": portas(gw), "usb": {a["porta"]: a["nome"] for a in gw.usb.varrer()}}
 
 
 def dados_admin(gw) -> dict:
@@ -199,16 +207,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False), "application/json")
 
     def _node_api(self, raw_body: str):
-        """POST /api/no/<ação> e /api/at/<ação>: comandos da tela para um XBee. Exige JSON (um formulário de outro site não consegue)."""
+        """POST /api/no/<ação>, /api/at/<ação> e /api/usb/<ação>: comandos da tela para um XBee. Exige JSON (um formulário de outro site não consegue)."""
         if "application/json" not in self.headers.get("Content-Type", ""):
             return self._json(415, {"ok": False, "erro": "Envie JSON."})
         try:
             d = json.loads(raw_body or "{}")
             if self.path == "/api/at/frame":
                 return self._json(200, {"ok": True, **self.gw.bridge.at.frame(d["hex"])})
+            if self.path in ("/api/usb/testar", "/api/usb/soltar"):
+                usb = self.gw.usb
+                (usb.testar if self.path.endswith("testar") else usb.soltar)(str(d["porta"]))
+                return self._json(200, {"ok": True, "portas": usb.lista()})
             ieee = str(d["no"]).lower()
             if self.path.startswith("/api/at/") and ieee == comandos_at.LOCAL:
                 pass
+            elif self.path.startswith("/api/at/") and comandos_at.eh_usb(ieee):
+                self.gw.usb.aberto(ieee)
             elif len(ieee) != 16 or any(c not in "0123456789abcdef" for c in ieee):
                 raise beesp.ErroNo("Endereço do nó inválido.")
             cfg = self.gw.bridge.config
@@ -283,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/logo.png" and os.path.exists(LOGO):
             return self._send(200, open(LOGO, "rb").read(), "image/png")
         if u.path == "/api/status":
-            return self._send(200, json.dumps({**gw.status(), "portas": portas(gw), "leituras": gw.last_reading,
+            return self._send(200, json.dumps({**situacao(gw), "leituras": gw.last_reading,
                                                "descobertos": list(gw.discovered.values())}, ensure_ascii=False),
                               "application/json")
         if u.path == "/api/devices":
@@ -293,9 +307,11 @@ class Handler(BaseHTTPRequestHandler):
             cadastrados = [d["ieee"].lower() for d in C.load_devices()]
             return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": cadastrados,
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
-                                    "demo": gw.demo, "login": self.acesso.exigido(), "status": {**gw.status(), "portas": portas(gw)}})
+                                    "demo": gw.demo, "login": self.acesso.exigido(), "status": situacao(gw)})
         if u.path == "/api/at":
             return self._json(200, {"grupos": comandos_at.catalogo()})
+        if u.path == "/api/usb":
+            return self._json(200, {"portas": gw.usb.lista()})
         if u.path == "/healthz":
             ok = gw.link.connected
             return self._send(200 if ok else 503, "ok" if ok else "serial desconectada", "text/plain")
@@ -358,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return self._deny()
         gw = self.gw
-        if self.path.startswith(("/api/no/", "/api/at/")):
+        if self.path.startswith(("/api/no/", "/api/at/", "/api/usb/")):
             return self._node_api(raw_body)
         if self.path.startswith("/api/admin/"):
             return self._admin_api(raw_body)

@@ -178,6 +178,89 @@ class SerialSimulada:
         pass
 
 
+class XBeeUsbSimulado:
+    """Módulo em um adaptador USB: só entende quem fala na velocidade e no modo dele. abrir() devolve a serial."""
+
+    def __init__(self, no: NoSimulado, baud: int = 9600, ap: int = 0):
+        self.no, self.escritas = no, []
+        no.r.update({"BD": _b({9600: 3, 57600: 6, 115200: 7}[baud], 4), "AP": bytes([ap])})
+        self.em_comando = False
+
+    def baud(self) -> int:
+        from .usb import BD
+        return BD[self.no.val("BD")]
+
+    def abrir(self, baud: int) -> "SerialUsbSimulada":
+        return SerialUsbSimulada(self, baud)
+
+    def desliga_e_liga(self) -> None:
+        self.no.r.update(self.no.gravado)
+        self.em_comando = False
+
+
+class SerialUsbSimulada:
+    def __init__(self, modulo: XBeeUsbSimulado, baud: int):
+        self.m, self.velocidade = modulo, baud
+        self._out, self._linha, self._cv = bytearray(), b"", threading.Condition()
+        self._leitor = xb.FrameReader()
+        self._ultima = time.monotonic()
+
+    def _emite(self, dados: bytes) -> None:
+        with self._cv:
+            self._out += dados
+            self._cv.notify()
+
+    def read(self, n: int = 1) -> bytes:
+        with self._cv:
+            if not self._out:
+                self._cv.wait(0.02)
+            out = bytes(self._out[:n])
+            del self._out[:n]
+            return out
+
+    def write(self, dados: bytes) -> None:
+        silencio, self._ultima = time.monotonic() - self._ultima, time.monotonic()
+        m, no = self.m, self.m.no
+        m.escritas.append((self.velocidade, dados))
+        if self.velocidade != m.baud():
+            return
+        if m.em_comando:
+            self._linha += dados
+            while b"\r" in self._linha and m.em_comando:
+                txt, self._linha = self._linha.split(b"\r", 1)
+                self._digitado(txt.decode("latin-1"))
+        elif no.val("AP") in (1, 2):
+            for fr in self._leitor.feed(dados):
+                if fr.type in (xb.AT_COMMAND, xb.AT_COMMAND_QUEUE):
+                    cmd = fr.data[1:3].decode()
+                    st, v = no.comando(cmd, fr.data[3:], fr.type == xb.AT_COMMAND)
+                    self._emite(xb.build_frame(bytes([xb.AT_RESPONSE, fr.data[0]]) + fr.data[1:3] + bytes([st]) + v))
+        elif dados == b"+++" and silencio >= 1:
+            m.em_comando = True
+            self._emite(b"OK\r")
+
+    def _digitado(self, txt: str) -> None:
+        from . import comandos_at as at
+        cmd, p = txt[2:4].upper(), txt[4:]
+        if cmd == "CN":
+            self.m.em_comando = False
+            self._emite(b"OK\r")
+            self.m.no.comando("AC", b"", True)
+            return
+        d = at.CATALOGO.get(cmd, {})
+        texto = d.get("tipo") == at.TEXTO
+        param = b"" if not p else p.encode() if texto else bytes.fromhex(p.zfill(2 * d.get("bytes", 1)))
+        self._emite(b"" if cmd != "AC" else b"OK\r")
+        st, v = self.m.no.comando(cmd, param, False)
+        if cmd == "AC":
+            return
+        r = "ERROR" if st else "OK" if param or d.get("tipo") in (at.ACAO, at.CHAVE) else v.decode() if texto else v.hex().upper().lstrip("0") or "0"
+        self._emite(r.encode() + b"\r")
+
+    def close(self) -> None:
+        pass
+
+
 def criar_gateway():
     """Gateway de demonstração: dados numa pasta temporária, nada sai para a internet."""
     from .link import XBeeLink
@@ -194,6 +277,10 @@ def criar_gateway():
                                                poster=lambda *a: (200, "demo")))
     gw.link = XBeeLink("simulada", 9600, on_frame=gw.on_frame, on_tx=gw.bridge.on_tx, serial_factory=lambda: serial)
     gw.demo, gw.serial_sim = True, serial
+    adaptadores = {"/dev/ttyUSB0": XBeeUsbSimulado(NoSimulado("0013A20041000077", 0xFFFE, "XBEENOVO"), 9600, 0),
+                   "/dev/ttyUSB1": XBeeUsbSimulado(NoSimulado("0013A20040000088", 0xFFFE, "SENSOR8", S2), 115200, 2)}
+    gw.usb.abrir = lambda porta, baud: adaptadores[porta].abrir(baud)
+    gw.usb.varrer = lambda: [{"porta": p, "nome": "Adaptador USB simulado", "serie": f"DEMO000{i}", "entrada": f"1-1.{i}"} for i, p in enumerate(adaptadores, 1)]
 
     def vida():
         prox = {}

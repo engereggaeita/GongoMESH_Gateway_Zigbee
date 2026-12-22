@@ -12,6 +12,7 @@ from . import xbee_api as xb
 from .dashboard import DashboardBridge, node_row, sample_frame
 from .link import XBeeLink
 from .sirineo import Outbox
+from .usb import XBeesUsb
 
 log = logging.getLogger("gongomesh.service")
 
@@ -31,6 +32,7 @@ class Gateway:
         self._stop = threading.Event()
         self._hb_thread: Optional[threading.Thread] = None
         self.bridge = DashboardBridge(self)
+        self.usb = XBeesUsb(self)                         # XBee em adaptador USB, ao lado do coordenador
         self.link: XBeeLink = (link_factory or self._default_link)()
         self.outbox: Outbox = (outbox_factory or self._default_outbox)()
 
@@ -68,6 +70,7 @@ class Gateway:
     def stop(self) -> None:
         self._stop.set()
         self.link.stop()
+        self.usb.parar()
         self.outbox.stop()
 
     def identificar(self) -> bool:
@@ -81,6 +84,9 @@ class Gateway:
         porta = str(porta or "").strip()
         if not porta or not 1200 <= int(baud) <= 1_000_000:
             raise ValueError("Escolha a porta serial e a velocidade.")
+        if self.usb.ocupada(porta):
+            raise ValueError("Este adaptador está sendo testado. Espere terminar.")
+        self.usb.soltar(porta)
         with self._serial_lock:
             antes = (self.cfg["serial_port"], self.cfg["baudrate"])
             if not self.link.reabrir(porta, int(baud)):

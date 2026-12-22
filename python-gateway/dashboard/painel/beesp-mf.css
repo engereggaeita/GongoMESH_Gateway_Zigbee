@@ -54,18 +54,24 @@
 .bm-chips{display:flex;flex-wrap:wrap;gap:6px}
 .bm-chips span{border:1px solid var(--borda);border-radius:6px;background:var(--hover);padding:3px 10px;font-weight:600;color:var(--texto)}
 .bm-chips .tira{border-style:dashed;border-color:var(--erro);background:none;color:var(--erro)}
-.bm-soq{display:grid;grid-template-columns:minmax(0,1fr) 38px minmax(24px,90px) 38px minmax(0,1fr);gap:4px 8px;align-items:center;font-size:13px}
-.bm-soq b{grid-row:var(--l);border:1px solid var(--borda);border-radius:5px;background:var(--hover);text-align:center;padding:5px 0;color:var(--texto)}
-.bm-soq span{grid-row:var(--l);line-height:1.3}
-.bm-soq span strong{display:block}
-.bm-soq .e{grid-column:1;text-align:right}.bm-soq .en{grid-column:2}.bm-soq .dn{grid-column:4}.bm-soq .d{grid-column:5}
-.bm-soq .corpo{grid-column:3;grid-row:1/11;align-self:stretch;border:1px solid var(--borda);background:var(--campo);border-radius:26px 26px 6px 6px;display:grid;place-items:center;writing-mode:vertical-rl;font-weight:600;color:var(--texto)}
+.bm-soq{display:block;width:100%;min-width:720px;height:auto}
+.bm-soq text{fill:#fff;font:600 20px Inter,"Segoe UI",sans-serif;text-anchor:middle}
+.bm-soq .tit{fill:var(--texto)}
+.bm-soq rect{stroke:rgba(128,128,128,.7)}
+.bm-soq .dobra{fill:#000}
+.bm-soq .fio{stroke:#f07d00;stroke-width:2.5;fill:none}.bm-soq .ponta{fill:#f07d00}
+.bm-soq .q-xb rect{fill:#1f78b4}.bm-soq .q-wr rect,.bm-soq .q-vm rect{fill:#d40000}.bm-soq .q-pino rect{fill:#b85500}
+.bm-soq .q-az rect{fill:#0077b6}.bm-soq .q-vd rect{fill:#0a7d3c}.bm-soq .q-rx rect{fill:#6a2fa0}.bm-soq .q-rs rect{fill:#a94450}.bm-soq .q-pt rect{fill:#111}.bm-soq .q-pb rect{fill:#5a5a5a}
+.bm-soq .q-am rect{fill:#ffeb00}.bm-soq .q-lj rect{fill:#f4a460}.bm-soq .q-gn rect{fill:#92d050}
+.bm-soq :is(.q-am,.q-lj,.q-gn) text{fill:#111}
 .bm-codigo{margin:16px 0;padding:14px 16px;border:1px solid var(--borda);border-radius:8px;background:var(--campo);color:var(--texto);font:13px/1.6 Consolas,"Courier New",monospace;overflow-x:auto;white-space:pre}
 .bm-arquivos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
 .bm-arquivos a{display:block;margin:0;text-decoration:none;color:var(--texto2);font-size:13px}
 .bm-arquivos a:hover strong{text-decoration:underline}
 .bm-arquivos img,.bm-arquivos .pdf{display:grid;place-items:center;width:100%;height:150px;object-fit:contain;background:#fff;border-radius:6px;margin-bottom:10px;color:#2d2d2d;font-weight:700;font-size:26px}
 .bm-arquivos strong{display:block;font-size:14px}
+.bm-texto .bm-refs{list-style:none;padding:0}
+.bm-refs li{margin-bottom:14px;overflow-wrap:anywhere}
 .bm-passa{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:34px;padding-top:18px;border-top:1px solid var(--borda)}
 @media(max-width:1180px){.bm{grid-template-columns:minmax(0,1fr);gap:0}.bm-indice{display:none}.bm-escolha{display:flex}}
-@media(max-width:640px){.bm-moldura{padding:14px 12px}.bm .rolagem:has(>.bm-mapa)::before{content:"Arraste a figura para o lado";position:sticky;left:0;display:inline-block;font-size:12px;margin-bottom:8px}.bm-soq{grid-template-columns:minmax(0,1fr) 28px 22px 28px minmax(0,1fr);gap:4px 6px;font-size:12px}.bm-passa .btn{width:100%}}
+@media(max-width:640px){.bm-moldura{padding:14px 12px}.bm .rolagem:has(>.bm-mapa,>.bm-soq)::before{content:"Arraste a figura para o lado";position:sticky;left:0;display:inline-block;font-size:12px;margin-bottom:8px}.bm-passa .btn{width:100%}}

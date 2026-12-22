@@ -105,15 +105,15 @@ class ComandosTests(Base):
 
     def test_coordenador_protegido(self):
         for valores in ({"AP": "0"}, {"BD": "7"}, {"P3": "0"}, {"D6": "1"}, {"AO": "1"}):
-            with self.assertRaisesRegex(ErroNo, "XCTU"):
+            with self.assertRaisesRegex(ErroNo, "adaptador USB"):
                 self.at.gravar("local", valores, False)
         for cmd, p in (("RE", None), ("R1", None), ("CB", 4)):
-            with self.assertRaisesRegex(ErroNo, "XCTU"):
+            with self.assertRaisesRegex(ErroNo, "adaptador USB"):
                 self.at.executar("local", cmd, p)
         proprio = "0013A20041C00D00"
         self.gw.xbee = {"ieee": proprio}
         for h in ("08014150" + "00", "09014244" + "07", "08015245", "0801" + "6170" + "00", "1701" + "0" * 16 + "FFFE02" + "4150" + "00", "1701" + proprio + "FFFE02" + "5245"):
-            with self.assertRaisesRegex(ErroNo, "XCTU", msg=h):
+            with self.assertRaisesRegex(ErroNo, "adaptador USB", msg=h):
                 self.at.frame(h)
         self.at.frame("08014150")                        # ler pode
         self.assertEqual(self.serial.coordenador["AP"], b"\x01")

@@ -24,7 +24,7 @@ _IC = {i: f"DIO{i}, pino {p}" for i, p in enumerate((20, 19, 18, 17, 11, 15, 16,
 
 
 def _c(cmd, nome, tipo, desc, faixa=None, padrao=None, **x) -> dict:
-    """x: opcoes, bits, unidade, escala, decimal, s2, so ('xb3'/'s2'), rede, serial, local, risco, param."""
+    """x: opcoes, bits, unidade, especial (valor que não é número: desligado, sempre...), so_unidade, decimal, s2, so ('xb3'/'s2'), rede, serial, local, risco, param."""
     d = {"cmd": cmd, "nome": nome, "tipo": tipo, "desc": desc, **x}
     if tipo == OPCOES:
         faixa = faixa or (min(x["opcoes"]), max(x["opcoes"]))
@@ -46,23 +46,23 @@ GRUPOS: List[tuple] = [
         _c("CE", "Função na rede", OPCOES, "Define se o módulo forma a rede (coordenador) ou entra em uma que já existe. Para ser coordenador, SM precisa ser 0.",
            None, 0, opcoes={0: "Entrar na rede", 1: "Formar a rede (coordenador)"}, rede=True, so="xb3"),
         _c("ID", "PAN ID estendido", NUM, "Identidade da rede, em 64 bits. Um nó só entra na rede que tem este mesmo número. Com 0, o nó entra em qualquer rede aberta, "
-           "e o coordenador sorteia um número.", (0, MAX64), 0, rede=True),
+           "e o coordenador sorteia um número.", (0, MAX64), 0, rede=True, especial={0: "Qualquer rede"}),
         _c("II", "PAN ID inicial de 16 bits", NUM, "Usado só para trocar o coordenador de uma rede que já existe. No valor padrão (FFFF), a rede sorteia o número, que é o recomendado.",
-           (0, 0xFFFF), 0xFFFF, rede=True),
+           (0, 0xFFFF), 0xFFFF, rede=True, especial={0xFFFF: "Sorteado pela rede"}),
         _c("ZS", "Perfil da pilha Zigbee", OPCOES, "Precisa ser igual em todos os módulos da rede. Deixe em 0 quando só houver XBee. No XBee 3, mudar este valor grava tudo e reinicia o módulo.",
            None, 0, opcoes={0: "Só módulos Digi", 1: "Zigbee 2006 (antigo)", 2: "Zigbee PRO (outros fabricantes)"}, rede=True),
         _c("SC", "Canais de busca", BITS, "Canais em que o módulo procura ou forma a rede. Cada bit é um canal. Evite o canal 26: nele a potência é limitada a 8 dBm.",
            (1, 0xFFFF), 0x7FFF, bits=_CANAIS, rede=True, s2={"padrao": 0x1FFE}),
         _c("SD", "Tempo de busca por canal", NUM, "Expoente do tempo de escuta em cada canal. Cada ponto a mais dobra o tempo da busca.", (0, 7), 3, rede=True),
         _c("NJ", "Tempo aberto para novos nós", NUM, "Por quantos segundos este módulo aceita novos nós depois de ligar. FF deixa a rede sempre aberta, o que é prático na instalação, "
-           "mas foge do Zigbee 3.0. Em 0, só abre com o botão de comissionamento ou com CB2.", (0, 0xFF), 0xFE, unidade="s", s2={"padrao": 0xFF}),
+           "mas foge do Zigbee 3.0. Em 0, só abre com o botão de comissionamento ou com CB2.", (0, 0xFF), 0xFE, unidade="s", s2={"padrao": 0xFF}, especial={0: "Fechada", 0xFF: "Sempre aberta"}),
         _c("JV", "Conferir o coordenador ao entrar", OPCOES, "Ligado, o roteador confirma que o coordenador está no canal ao entrar ou religar. Se não achar, sai e procura outra rede.",
            None, 0, opcoes=LIGA),
-        _c("NW", "Vigia da rede", NUM, "Se o módulo ficar três vezes este tempo sem ouvir o coordenador, sai da rede e procura outra. 0 desliga.", (0, 0x64FF), 0, unidade="min"),
+        _c("NW", "Vigia da rede", NUM, "Se o módulo ficar três vezes este tempo sem ouvir o coordenador, sai da rede e procura outra. 0 desliga.", (0, 0x64FF), 0, unidade="min", especial={0: "Desligado"}),
         _c("JN", "Avisar ao entrar", OPCOES, "Ligado, o módulo se apresenta a toda a rede quando liga ou entra. Desligue em redes grandes, para não encher o ar de avisos.", None, 0, opcoes=LIGA),
         _c("DJ", "Impedir entrada em redes", OPCOES, "Impede este módulo de entrar em outra rede. Não é gravado: volta ao normal quando o módulo é desligado.", None, None,
            opcoes={0: "Pode entrar", 1: "Não pode entrar"}, so="xb3"),
-        _c("CR", "Conflitos para trocar o PAN", NUM, "Quantos avisos de conflito de PAN, em um minuto, fazem o coordenador trocar o PAN de 16 bits. 0 nunca troca.", (0, 0x3F), 3),
+        _c("CR", "Conflitos para trocar o PAN", NUM, "Quantos avisos de conflito de PAN, em um minuto, fazem o coordenador trocar o PAN de 16 bits. 0 nunca troca.", (0, 0x3F), 3, especial={0: "Nunca troca"}),
         _c("DO", "Opções diversas", BITS, "Ajustes finos que não têm comando próprio.", (0, 0xFF), 0x40, so="xb3",
            bits={4: "Não esperar mais tempo em envios", 5: "Não confirmar amostras de end device", 6: "Concentrador com muita memória", 7: "O vigia (NW) só sai da rede ao achar outra válida"}),
         _c("DC", "Opções de entrada na rede", BITS, "Ajustes de como o nó entra na rede. Só valem com CE = 0.", (0, 0xFFFF), 0, so="xb3",
@@ -91,9 +91,9 @@ GRUPOS: List[tuple] = [
         _c("DH", "Destino, parte alta", NUM, "Com DL, forma o endereço para onde vão as amostras de entradas e sensores. DH = 0 e DL = 0 enviam ao coordenador.", (0, MAX32), 0),
         _c("DL", "Destino, parte baixa", NUM, "Metade baixa do endereço de destino. DH = 0 e DL = FFFF enviam a todos os módulos.", (0, MAX32), 0),
         _c("NH", "Máximo de saltos", NUM, "Define quanto tempo o módulo espera a confirmação de um envio: 50 × NH + 100 ms.", (0, 0xFF), 0x1E),
-        _c("BH", "Saltos do broadcast", NUM, "Quantos saltos percorre uma mensagem enviada a todos. 0 usa o máximo.", (0, 0x1E), 0),
+        _c("BH", "Saltos do broadcast", NUM, "Quantos saltos percorre uma mensagem enviada a todos. 0 usa o máximo.", (0, 0x1E), 0, especial={0: "Usa o máximo"}),
         _c("AR", "Anúncio de rota ao concentrador", NUM, "Intervalo entre anúncios que ensinam à rede o caminho até este módulo. Use em um só módulo, normalmente o coordenador. FF desliga.",
-           (0, 0xFF), 0xFF, unidade="× 10 s"),
+           (0, 0xFF), 0xFF, unidade="× 10 s", especial={0: "Um anúncio só", 0xFF: "Desligado"}),
         _c("DD", "Tipo de equipamento", NUM, "Número que identifica o tipo de equipamento na pesquisa de nós.", (0, MAX32), 0x120000, s2={"padrao": 0x30000}),
         _c("NT", "Tempo da pesquisa de nós", NUM, "Quanto tempo esperar pelas respostas da pesquisa (ND).", (0x20, 0xFF), 0x3C, unidade="× 100 ms"),
         _c("NO", "Opções da pesquisa de nós", BITS, "O que incluir na resposta da pesquisa.", (0, 3), 0, bits={0: "Incluir o tipo de equipamento (DD)", 1: "O próprio módulo também responde"}),
@@ -157,15 +157,15 @@ GRUPOS: List[tuple] = [
         _c("M1", "Nível do PWM1", NUM, "Vai de 0 (apagado) a 3FF (100%). Precisa de P1 = 2.", (0, 0x3FF), 0, so="xb3", porcento=0x3FF),
         _c("PR", "Resistores internos", BITS, "Liga o resistor interno de cada pino. Vale para entradas digitais e pinos desligados.", (0, 0xFFFFF), 0xFFFF, bits=_PR, s2={"padrao": 0x1FFF}),
         _c("PD", "Direção dos resistores", BITS, "Bit ligado puxa o pino para cima (pull-up); desligado, para baixo (pull-down).", (0, 0xFFFFF), 0xFFFF, bits=_PR, so="xb3"),
-        _c("LT", "Piscada do LED Associate", NUM, "Tempo aceso e apagado do LED. 0 usa o ritmo de fábrica; os outros valores começam em 0A.", (0, 0xFF), 0, unidade="× 10 ms"),
-        _c("RP", "Duração do PWM de sinal", NUM, "Quanto tempo o pino 6 mostra a força do sinal depois de cada pacote. FF deixa sempre ligado.", (0, 0xFF), 0x28, unidade="× 100 ms"),
+        _c("LT", "Piscada do LED Associate", NUM, "Tempo aceso e apagado do LED. 0 usa o ritmo de fábrica; os outros valores começam em 0A.", (0, 0xFF), 0, unidade="× 10 ms", especial={0: "Ritmo de fábrica"}),
+        _c("RP", "Duração do PWM de sinal", NUM, "Quanto tempo o pino 6 mostra a força do sinal depois de cada pacote. FF deixa sempre ligado.", (0, 0xFF), 0x28, unidade="× 100 ms", especial={0xFF: "Sempre ligado"}),
     ]),
     ("Amostras de entradas e sensores", "Quando o nó envia o estado dos pinos.", [
-        _c("IR", "Intervalo entre amostras", NUM, "De quanto em quanto tempo o nó lê e envia todos os pinos ativos. 0 desliga; o mínimo é 32 (50 ms).", (0, 0xFFFF), 0, unidade="ms"),
+        _c("IR", "Intervalo entre amostras", NUM, "De quanto em quanto tempo o nó lê e envia todos os pinos ativos. 0 desliga; o mínimo é 32 (50 ms).", (0, 0xFFFF), 0, unidade="ms", especial={0: "Desligado"}),
         _c("IC", "Enviar quando mudar", BITS, "Entradas digitais que enviam na hora em que mudam de estado. O nó precisa estar acordado.", (0, 0xFFFF), 0, bits=_IC),
         _c("AV", "Referência das entradas analógicas", OPCOES, "Tensão que corresponde à leitura máxima (1023). Nos módulos S2 é fixa em 1,2 V.", None, 0,
            opcoes={0: "1,25 V", 1: "2,5 V", 2: "Alimentação (VDD)"}, so="xb3"),
-        _c("V+", "Avisar tensão baixa", NUM, "Inclui a tensão de alimentação na amostra quando ela cai até este valor. 0 nunca inclui; no XBee 3, 1 sempre inclui.", (0, 0xFFFF), 0, unidade="mV (no XBee 3)"),
+        _c("V+", "Avisar tensão baixa", NUM, "Inclui a tensão de alimentação na amostra quando ela cai até este valor. 0 nunca inclui; no XBee 3, 1 sempre inclui.", (0, 0xFFFF), 0, unidade="mV", so_unidade="xb3", especial={0: "Nunca avisa"}),
         _c("%V", "Tensão de alimentação", LEITURA, "Tensão no pino de alimentação do módulo.", (0, 0xFFFF), decimal=True, unidade="mV", s2={"fator": 1200 / 1024}),
         _c("TP", "Temperatura do módulo", LEITURA, "Temperatura interna do rádio, não a do ambiente.", (0, 0xFFFF), decimal=True, sinal=True, unidade="°C"),
     ]),
@@ -177,8 +177,8 @@ GRUPOS: List[tuple] = [
         _c("ST", "Tempo acordado", NUM, "Quanto tempo fica acordado depois da última atividade.", (1, 0xFFFF), 0x1388, unidade="ms"),
         _c("SN", "Sonos até avisar o pino 13", NUM, "Quantos ciclos de sono passam até o pino ON/SLEEP acordar o equipamento ligado ao módulo.", (1, 0xFFFF), 1),
         _c("SO", "Opções de sono", BITS, "Ajustes do sono.", (0, 0xFF), 0, bits={1: "Ficar acordado o tempo ST inteiro", 2: "Dormir SN × SP de uma vez (pode perder dados)"}),
-        _c("WH", "Espera ao acordar", NUM, "Atraso antes de enviar dados ao acordar, para o equipamento ligado ao módulo ter tempo de iniciar.", (0, 0xFFFF), 0, unidade="ms"),
-        _c("PO", "Ritmo de consulta ao pai", NUM, "De quanto em quanto tempo o end device acordado pergunta ao pai se há mensagens. 0 usa 100 ms.", (0, 0x1770), 0, unidade="× 10 ms"),
+        _c("WH", "Espera ao acordar", NUM, "Atraso antes de enviar dados ao acordar, para o equipamento ligado ao módulo ter tempo de iniciar.", (0, 0xFFFF), 0, unidade="ms", especial={0: "Sem espera"}),
+        _c("PO", "Ritmo de consulta ao pai", NUM, "De quanto em quanto tempo o end device acordado pergunta ao pai se há mensagens. 0 usa 100 ms.", (0, 0x1770), 0, unidade="× 10 ms", especial={0: "Ritmo de fábrica (100 ms)"}),
         _c("ET", "Validade do filho no pai", OPCOES, "Depois deste tempo sem contato, o pai esquece o end device.", None, 1, so="xb3",
            opcoes={0: "10 segundos", **{i: f"{2 ** i} minutos" for i in range(1, 15)}}),
     ]),
@@ -223,7 +223,16 @@ CATALOGO: Dict[str, dict] = {c["cmd"]: c for _, _, cs in GRUPOS for c in cs}
 LOCAL = "local"
 # restaurar ou reiniciar com o padrão tiraria o coordenador do modo API
 PROIBIDOS_LOCAL = {c for c, d in CATALOGO.items() if d.get("serial")} | {"RE", "R1", "%P", "PY", "FS"}
-MOTIVO_LOCAL = ("No XBee do gateway, o comando {} cortaria a conversa com o próprio gateway. Para mudá-lo, use o XCTU com o módulo em um adaptador USB.")
+MOTIVO_LOCAL = ("No XBee do gateway, o comando {} cortaria a conversa com o próprio gateway. Para mudá-lo, encaixe o módulo em um adaptador USB.")
+
+
+# no XBee da USB o baud rate e o modo podem mudar (o gateway acompanha); estes não têm volta por aqui
+PROIBIDOS_USB = {"NB", "SB", "P3", "P4"}
+MOTIVO_USB = "O comando {} cortaria a conversa com este XBee pela USB. Para mudá-lo, use o XCTU."
+
+
+def eh_usb(no: str) -> bool:
+    return no.startswith("usb:")
 
 
 def _tela(d: dict) -> dict:
@@ -279,28 +288,39 @@ def igual(cmd: str, lido: Optional[bytes], pedido: bytes) -> bool:
 
 
 class ComandosAT:
-    """Lê e grava comandos no coordenador ("local") ou em um nó, usando a mesma trava do Configurador."""
+    """Lê e grava comandos no coordenador ("local"), em um XBee na USB ("usb:...") ou em um nó, usando a mesma trava do Configurador."""
 
     def __init__(self, gw, configurador):
         self.gw, self.cfg = gw, configurador
+        self.pausa_reinicio = 1.0
         self.espera_rede = 40.0       # segundos para o XBee voltar depois de mudar algo da rede
+
+    def _exclusivo(self, no: str):
+        """O XBee da USB tem serial própria: não depende do coordenador nem espera por ele."""
+        if not eh_usb(no):
+            return self.cfg._exclusivo()
+        lock = self.gw.usb.aberto(no)["trava"]
+        if not lock.acquire(timeout=1):
+            raise ErroNo("Outra configuração está em andamento. Aguarde terminar.")
+        return lock
 
     def _manda(self, no: str, cmd: str, param: bytes = b"", fila: bool = False):
         """Devolve (status, valor); status None = não respondeu."""
-        link = self.gw.link
-        if no == LOCAL:
+        direto = no == LOCAL or eh_usb(no)
+        link = self.gw.usb.aberto(no)["link"] if eh_usb(no) else self.gw.link
+        if direto:
             r = link.at(cmd, param, timeout=3.0, fila=fila)
             r = r[0] if r else None
         else:
             r = link.remote_at_wait(no, cmd, param, apply=not fila, timeout=self.cfg.timeout)
-        if r is None or (no != LOCAL and r.status == 4):
+        if r is None or (not direto and r.status == 4):
             return None, b""
         return r.status, r.value
 
     def ler(self, no: str, cmds) -> dict:
         if not isinstance(cmds, list) or not 0 < len(cmds) <= 16 or any(c not in CATALOGO or CATALOGO[c]["tipo"] == ACAO for c in cmds):
             raise ErroNo("Lista de comandos inválida.")
-        lock = self.cfg._exclusivo()
+        lock = self._exclusivo(no)
         try:
             return {"valores": self._ler(no, cmds)}
         finally:
@@ -327,9 +347,13 @@ class ComandosAT:
             for c, p in pedidos.items():
                 if bloqueado_local(c, p):
                     raise ErroNo(MOTIVO_LOCAL.format(c))
+        elif eh_usb(no):
+            for c in pedidos:
+                if c in PROIBIDOS_USB:
+                    raise ErroNo(MOTIVO_USB.format(c))
         # o que mexe com a rede vai por último
         ordem = sorted(pedidos, key=lambda c: bool(CATALOGO[c].get("rede")))
-        lock = self.cfg._exclusivo()
+        lock = self._exclusivo(no)
         try:
             for i, c in enumerate(ordem):
                 st, _ = self._manda(no, c, pedidos[c], fila=True)
@@ -338,8 +362,14 @@ class ComandosAT:
                     fila = f" {', '.join(ordem[:i])} já ficou na fila do módulo e entra em vigor no próximo Aplicar (AC)." if i else ""
                     raise ErroNo(f"{CATALOGO[c]['nome']} ({c}): {motivo}. A gravação parou aqui.{fila}")
             rede = any(CATALOGO[c].get("rede") for c in ordem)
-            st, _ = self._manda(no, "AC")
-            if st != 0 and not (rede and st is None):      # ao trocar de rede, o nó pode sair sem confirmar
+            fala = {c: int.from_bytes(pedidos[c], "big") for c in ("BD", "AP") if c in pedidos} if eh_usb(no) else {}
+            # ao mudar a própria serial, a confirmação pode sair já na velocidade nova: quem confere é o religar
+            st, _ = self._manda(no, "CN" if fala and self.gw.usb.aberto(no)["modo"] == "comando" else "AC")
+            if fala and not self.gw.usb.religar(no, fala.get("BD"), fala.get("AP")):
+                self.gw.usb.testar(self.gw.usb.aberto(no)["porta"])
+                raise ErroNo("O XBee não respondeu com o baud rate ou o modo novo. Nada foi gravado na memória dele: desligar e ligar o adaptador "
+                             "traz a configuração anterior. Estou procurando por ele de novo.")
+            if st != 0 and not fala and not (rede and st is None):      # ao trocar de rede, o nó pode sair sem confirmar
                 raise ErroNo("O XBee recebeu os valores, mas não confirmou a aplicação. Leia de novo antes de repetir.")
             conferir = [c for c in ordem if CATALOGO[c]["tipo"] != CHAVE] or ["AI"]
             try:
@@ -364,6 +394,10 @@ class ComandosAT:
         if no == LOCAL:
             self.gw.identificar()
             return
+        if eh_usb(no):
+            if "NI" in cmds:
+                self.gw.usb.renomear(no)
+            return
         self.cfg.configs.pop(no, None)
         row = self.gw.bridge.nodes.get(no)
         if row and "NI" in cmds:
@@ -382,9 +416,13 @@ class ComandosAT:
             p = bytes([param])
         if no == LOCAL and bloqueado_local(cmd, p):
             raise ErroNo(MOTIVO_LOCAL.format(cmd))
-        lock = self.cfg._exclusivo()
+        lock = self._exclusivo(no)
+        achado = True
         try:
             st, v = self._manda(no, cmd, p)
+            if eh_usb(no) and st == 0 and cmd in ("AC", "RE", "R1", "FR", "NR", "CB"):
+                time.sleep(self.pausa_reinicio if cmd in ("FR", "CB") else 0)
+                achado = self.gw.usb.conferir(no)
         finally:
             lock.release()
         if st is None:
@@ -392,7 +430,7 @@ class ComandosAT:
         if st != 0:
             raise ErroNo(f"{d['nome']} ({cmd}): " + ("nenhum pino está como entrada ou saída." if cmd == "IS" else STATUS.get(st, f"erro {st}") + "."))
         self.cfg.configs.pop(no, None)
-        return {"valor": v.hex().upper()}
+        return {"valor": v.hex().upper(), "procurando": not achado}
 
     def frame(self, hexa: str) -> dict:
         """Console: envia um frame montado na tela (só o conteúdo, sem 7E, tamanho e checksum). A resposta chega pela janela Recebido."""

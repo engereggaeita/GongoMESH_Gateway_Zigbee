@@ -594,10 +594,12 @@
   const bauds = (b) => [...new Set([...BAUDS, b])].sort((x, y) => x - y);
   const campo = (n) => $('conexao').elements[n];
   const escolhaIgual = () => campo('porta').value === S.serial.serial.porta && campo('baud').value === String(S.serial.serial.baudrate);
+  const naUsb = (porta) => (S.serial.usb || {})[porta];
   function estadoSerial() {
     if (!S.serial) return '';
     const x = S.serial.serial, q = S.serial.xbee;
     if (!x.conectada) return `<p class="texto-erro">A porta ${esc(x.porta)} não abriu${x.erro ? ': ' + esc(x.erro) : '.'}</p>`;
+    if (!responde() && naUsb(x.porta)) return `<p class="texto-erro">A porta abriu, mas o XBee não respondeu.</p><p>Esta janela é só para o coordenador, que fica em /dev/serial0. O XBee de um adaptador USB é configurado na tela Configurar XBee, que descobre sozinha o baud rate e o modo dele.</p>`;
     if (!responde()) return `<p class="texto-erro">A porta abriu, mas o XBee não respondeu. Tente outro baud rate. Se o módulo for novo, ele pode estar fora do modo API.</p>${acao('enable_api', 'f120', 'Colocar em modo API')}`;
     if (!q) return '';
     const coord = parseInt(q.coordenador, 16) === 1 || q.my === '0000';
@@ -607,13 +609,13 @@
   function conexao() {
     const s = S.serial.serial;
     // só volta ao que está em uso quando ninguém está escolhendo outra porta ou velocidade
-    const lista = (el, itens, uso) => {
+    const lista = (el, itens, uso, rotulo) => {
       if (document.activeElement === el && el.value) return;
-      const antes = el.value, mexeu = antes && antes !== el.dataset.uso, h = itens.map((x) => `<option>${esc(x)}</option>`).join('');
+      const antes = el.value, mexeu = antes && antes !== el.dataset.uso, h = itens.map((x) => `<option value="${esc(x)}">${esc(rotulo ? rotulo(x) : x)}</option>`).join('');
       if (el.desenho !== h) { el.desenho = h; el.innerHTML = h; }
       el.value = mexeu && itens.map(String).includes(antes) ? antes : uso; el.dataset.uso = uso;
     };
-    lista(campo('porta'), S.serial.portas || [s.porta], s.porta); lista(campo('baud'), bauds(s.baudrate), s.baudrate);
+    lista(campo('porta'), S.serial.portas || [s.porta], s.porta, (x) => (x === '/dev/serial0' ? x + ' (placa GongoMESH)' : naUsb(x) ? `${x} (USB: ${naUsb(x)})` : x)); lista(campo('baud'), bauds(s.baudrate), s.baudrate);
     janela();
   }
   function janela() {

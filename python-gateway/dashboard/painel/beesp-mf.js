@@ -90,7 +90,7 @@ window.TutorialBeesp = (function () {
   };
 
   // ---------- estado ----------
-  const E = { cap: ler('gm-beesp') || 'inicio', peca: 'soquete', mod: 0, uso: { ...PRONTOS.reles[1] }, sens: [...PRONTOS.reles[2]] };
+  const E = { cap: ler('gm-beesp') || 'inicio', peca: 'soquete', uso: { ...PRONTOS.reles[1] }, sens: [...PRONTOS.reles[2]] };
 
   function wMapa() {
     const m = MAPA[E.peca];
@@ -99,12 +99,33 @@ window.TutorialBeesp = (function () {
       <div class="bm-ficha" role="status"><h3>${esc(m[0])}</h3><p>${esc(m[5])}</p>${Object.keys(m[6]).length ? `<dl>${Object.entries(m[6]).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}</div>`;
   }
 
+  // Figura no desenho da "BEESP XBEE SOCKET": placa no centro, etiquetas e setas. As coordenadas são as da figura original.
+  // Etiquetas da coluna da placa: [texto, cor], da mais distante para a mais próxima do pino
+  const NA_PLACA = {
+    1: [['3,3 V', 'vm']], 2: [['TX', 'vm']], 3: [['RX', 'rx']], 4: [['RGB verde', 'vd']], 5: [['uBuzzer', 'rs'], ['RESET', 'az']], 6: [['PB-2', 'pb'], ['HK-2', 'pt'], ['LED1', 'az']], 7: [['PB-1', 'pb'], ['HK-1', 'pt'], ['LED7', 'az']],
+    8: [['RGB azul', 'az']], 9: [['RGB vermelho', 'vm']], 10: [['GND', 'gn']], 11: [['PB-3', 'pb'], ['HK-4', 'pt'], ['LED2', 'az']], 12: [['PB-4', 'pb'], ['HK-3', 'pt'], ['LED4', 'az']], 13: [['LED On/Sleep', 'vd']],
+    14: [['SCL', 'lj']], 15: [['LED Assoc', 'vd']], 16: [['SDA', 'rs']], 17: [['TMP36', 'am']], 18: [['LDR', 'am']], 19: [['POT1', 'am']], 20: [['POT2', 'am']],
+  };
+  const CURTO = { 6: 'DIO10', 7: 'DIO11', 8: 'Reserv.', 14: 'VREF', 15: 'DIO5', 17: 'AD3', 18: 'AD2', 19: 'AD1', 20: 'AD0' };
   function wSoquete() {
-    const lado = (n, l, dir) => `<span class="${dir ? 'd' : 'e'}" style="--l:${l}"><strong>${SOQUETE[n][E.mod]}</strong>${SOQUETE[n][2]}</span><b class="${dir ? 'dn' : 'en'}" style="--l:${l}">${n}</b>`;
+    const L = 1494, etq = (x, y, w, t, cor) => `<g class="q-${cor}"><rect x="${x}" y="${y - 14}" width="${w}" height="28"/><path class="dobra" d="M${x + w} ${y + 1}v13h-13z"/><text x="${x + w / 2}" y="${y + 7}">${t}</text></g>`;
+    const seta = (de, ate, y) => `<path class="fio" d="M${de} ${y}H${ate}" marker-end="url(#bm-s)"/>`;
     let s = '';
-    for (let i = 1; i <= 10; i++) s += lado(i, i, false) + lado(21 - i, i, true);
-    return `<div class="bm-controles"><div class="modo" role="group" aria-label="Módulo no soquete">${['XBee', 'WROOMBEE'].map((n, i) => `<button data-bm-mod="${i}" aria-pressed="${i === E.mod}">${n}</button>`).join('')}</div></div>
-      <div class="rolagem"><div class="bm-soq"><div class="corpo">${['XBee', 'WROOMBEE'][E.mod]}</div>${s}</div></div>`;
+    for (let n = 1; n <= 20; n++) {
+      const dir = n > 10, y = 369 + 32.75 * (dir ? 20 - n : n - 1), X = (x, w) => dir ? L - x - w : x, P = (x) => dir ? L - x : x;
+      const f = NA_PLACA[n], w = f.length === 3 ? 66 : f.length === 2 ? 96 : f[0][0].length > 9 ? 152 : f[0][0].length > 6 ? 122 : 82;
+      const ini = 488 - f.length * w - (f.length - 1) * 6;
+      s += etq(X(30, 102), y, 102, CURTO[n] || SOQUETE[n][0], 'xb') + seta(P(132), P(152), y) + etq(X(154, 102), y, 102, SOQUETE[n][1], 'wr') + seta(P(256), P(ini - 2), y)
+        + f.map(([t, c], i) => etq(X(ini + i * (w + 6), w), y, w, t, c)).join('') + seta(P(488), P(504), y)
+        + `<g class="q-pino"><rect x="${X(506, 38)}" y="${y - 14}" width="38" height="28"/><text x="${X(506, 38) + 19}" y="${y + 7}">${n}</text></g>`;
+    }
+    const topo = (x, t, c) => etq(x, 322, 102, t, c);
+    return `<div class="rolagem"><svg class="bm-soq" viewBox="24 248 1446 544" role="img" aria-label="Soquete XBee da BEESP MF com os 20 pinos. A tabela completa logo abaixo traz os mesmos dados">
+      <defs><marker id="bm-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path class="ponta" d="M0 0L10 5L0 10z"/></marker>
+      <clipPath id="bm-c"><path d="M659 257H842L942 351V787H556V693L550 681V353L570 343H606V308z"/></clipPath></defs>
+      <image href="${PASTA}soquete-placa.png" x="548" y="250" width="400" height="540" clip-path="url(#bm-c)"/>
+      ${topo(30, 'XBee', 'xb')}${topo(154, 'WROOM', 'wr')}${topo(L - 132, 'XBee', 'xb')}${topo(L - 256, 'WROOM', 'wr')}
+      <text class="tit" x="437" y="329">Na BEESP MF</text><text class="tit" x="${L - 437}" y="329">Na BEESP MF</text>${s}</svg></div>`;
   }
 
   function montar(uso, sensores) {
@@ -173,7 +194,7 @@ window.TutorialBeesp = (function () {
       ${jogo('mapa')}`],
 
     soquete: ['Conhecer', 'Soquete XBee', () => `
-      <p>O soquete tem 20 pinos, na numeração padrão do XBee: 1 a 10 de um lado e 11 a 20 do outro. Troque o módulo para ver o nome de cada pino nele.</p>
+      <p>O soquete tem 20 pinos, na numeração padrão do XBee: 1 a 10 de um lado e 11 a 20 do outro. Siga a seta de fora para dentro: o nome do pino no XBee, no WROOMBEE (WROOM na figura) e o que ele aciona na BEESP MF.</p>
       ${jogo('soquete')}
       <p>Os pinos 6, 7, 11 e 12 atendem três peças cada um: LED, relé e botão. Os jumpers escolhem qual delas fica ligada, e cada pino faz <strong>uma função por vez</strong>. Os sensores usam pinos só deles e funcionam junto com qualquer escolha.</p>
       <h2>A tabela completa</h2>
@@ -181,7 +202,7 @@ window.TutorialBeesp = (function () {
         ...Object.entries(LINHAS).map(([c, p]) => [`${p.led} (${p.cor}) e ${p.rele}<br>${p.pb}`, `pino ${p.pino}<br><code>${c}</code>, ${p.dio}`, p.esp, p.uno, p.e01 || '', `${p.jl}${p.jr ? ` e ${p.jr}` : ''}<br>${p.jb}`]),
         ...Object.entries(SENSORES).map(([c, p]) => [p.nome, `pino ${p.pino}<br><code>${c}</code>, ${p.ad}`, p.esp, p.uno, '', p.j]),
         ['RGB verde, azul, vermelho', 'pinos 4, 8, 9', 'GPIO33, GPIO32, GPIO17', '', '', ''], ['Buzzer', '', 'GPIO23, pela chave', 'D13, D7', 'GPIO2', 'a (J1)'], ['I2C: SDA, SCL', 'pinos 16, 14', 'GPIO21, GPIO22', 'A4, A5', '', '']])}
-      ${nota('O I2C da placa não serve ao I2C do XBee 3. No XBee 3, SDA é o pino 7 e SCL é o pino 19, segundo o manual de hardware da Digi, e na BEESP MF o barramento está nos pinos 16 e 14. Para usar o OLED, escolha o WROOMBEE ou o Arduino.')}`],
+      ${nota('O I2C da placa não serve ao I2C do XBee 3. No XBee 3, SDA é o pino 7 e SCL é o pino 19 (Digi International, 2019a, p. 29-30), e na BEESP MF o barramento está nos pinos 16 e 14 (EngeBOT Tecnologia, 2019). Para usar o OLED, escolha o WROOMBEE ou o Arduino.')}`],
 
     montador: ['Preparar', 'Jumpers: monte a sua placa', () => `
       <p>Escolha o que quer usar. A figura mostra quais jumpers colocar (azul) e quais retirar (tracejado), e embaixo saem os comandos do XBee e os pinos das outras plataformas.</p>
@@ -193,10 +214,10 @@ window.TutorialBeesp = (function () {
 
     energia: ['Preparar', 'Alimentação e relés', () => `
       <h2>Alimentação</h2>
-      <p>A brochura indica de 5 a 9 V no conector redondo, com o <strong>positivo no centro</strong>, e consumo de até 700 mA. Prefira uma fonte de <strong>7 a 9 V e pelo menos 1 A</strong>. O regulador de 5 V da placa (AMS1117) perde até 1,3 V, então com 5 V na entrada as bobinas dos relés recebem menos de 4 V e podem não armar.</p>
-      <p>O módulo do soquete trabalha em 3,3 V. O XBee 3 aceita de 2,1 a 3,6 V: nunca ligue 5 V em um pino do soquete.</p>
+      <p>A brochura indica de 5 a 9 V no conector redondo, com o <strong>positivo no centro</strong>, e consumo de até 700 mA. Prefira uma fonte de <strong>7 a 9 V e pelo menos 1 A</strong>. O regulador de 5 V da placa perde até 1,3 V (Advanced Monolithic Systems, [s. d.]), então com 5 V na entrada as bobinas dos relés recebem menos de 4 V e podem não armar.</p>
+      <p>O módulo do soquete trabalha em 3,3 V. O XBee 3 aceita de 2,1 a 3,6 V (Digi International, 2019a, p. 10). Nunca ligue 5 V em um pino do soquete.</p>
       <h2>O limite dos relés</h2>
-      ${nota('<strong>Não ligue 220 V nos bornes.</strong> A brochura limita os relés a 2 A em 120 VCA ou 24 VCC, e a ficha do HK23F dá 125 VCA como tensão máxima. Onde a rede é de 220 V, ou para motor, bomba, aquecedor e outras cargas maiores, use o relé da placa para acionar a bobina de 24 VCC de um contator ou relé de potência. Trabalhe com a energia desligada no disjuntor e, na dúvida, chame um eletricista.', true)}
+      ${nota('<strong>Não ligue 220 V nos bornes.</strong> O limite dos relés é de 2 A em 120 VCA ou 24 VCC (EngeBOT Tecnologia, 2019), e a tensão máxima dos contatos do HK23F é de 125 VCA (Ever-way Industry, 2011). Onde a rede é de 220 V, ou para motor, bomba, aquecedor e outras cargas maiores, use o relé da placa para acionar a bobina de 24 VCC de um contator ou relé de potência. Trabalhe com a energia desligada no disjuntor e, na dúvida, chame um eletricista.', true)}
       <h2>Os três contatos</h2>
       ${tab(['Borne', 'Nome', 'Uso'], [['C', 'Comum', 'Entra a alimentação da carga'], ['NO', 'Normalmente aberto (NA)', 'A carga só liga quando o relé arma. É o caso mais comum'], ['NC', 'Normalmente fechado (NF)', 'A carga fica ligada e desliga quando o relé arma']])}
       <p>Se a placa perder a energia, a carga no NO desliga e a carga no NC liga. Em um aquário, por exemplo, a bomba de ar no NC continua funcionando se o módulo travar com o relé desarmado.</p>
@@ -265,7 +286,7 @@ void loop() {
   Serial.printf("%.1f C, LDR %d mV\\n", temperatura, luz);
   delay(1000);
 }`)}
-      ${nota('<strong>Os quatro sensores ficam no ADC2 do ESP32, que o Wi-Fi também usa.</strong> GPIO25, GPIO4, GPIO2 e GPIO15 falham no <code>analogRead</code> depois que o Wi-Fi liga, segundo a Espressif. Leia os sensores antes de ligar o Wi-Fi, ou desligue-o com <code>WiFi.mode(WIFI_OFF)</code>, leia e conecte de novo para enviar.', true)}
+      ${nota('<strong>Os quatro sensores ficam no ADC2 do ESP32, que o Wi-Fi também usa.</strong> GPIO25, GPIO4, GPIO2 e GPIO15 falham no <code>analogRead</code> depois que o Wi-Fi liga (Espressif Systems, [s. d.]). Leia os sensores antes de ligar o Wi-Fi, ou desligue-o com <code>WiFi.mode(WIFI_OFF)</code>, leia e conecte de novo para enviar.', true)}
       ${nota('<strong>Cuidado com o GPIO12 (PB-1, LED7 e HK1).</strong> O ESP32 lê esse pino ao ligar para escolher a tensão da memória. Se ele estiver em nível alto nesse momento, o módulo pode não iniciar. Se isso acontecer, ligue a placa sem os jumpers b e f e recoloque um por vez para achar a causa.', true)}
       <h2>Buzzer e RGB</h2>
       <p>Para o buzzer, ponha a chave da placa em ubuzzer-on e use <code>tone(23, 4000)</code>. Para calar, <code>noTone(23)</code>. As cores do RGB estão em GPIO33 (verde), GPIO32 (azul) e GPIO17 (vermelho).</p>`],
@@ -325,7 +346,7 @@ void loop() {
       ${tab(['Caminho', 'Como funciona'], [['XBee, gateway GongoMESH e SiriNEO Things', 'O nó mede e envia por Zigbee. O gateway converte e publica na plataforma. Cadastre o nó na tela Dispositivos'], ['WROOMBEE ou ESP8266-01 e plataforma', 'O programa do módulo conecta ao Wi-Fi e usa a biblioteca da plataforma, como Blynk, Ubidots ou RemoteXY'], ['Arduino com Ethernet Shield', 'O Arduino usa a rede cabeada. Confira se os dois shields não disputam o D10, que comanda o HK4 e também seleciona o Ethernet']])}
       <p>${irPara('dispositivos', 'Dispositivos')} ${irPara('admin', 'Administração')}</p>
       <h2>O que mudou desde a brochura</h2>
-      <ul><li><strong>Cayenne:</strong> a myDevices anunciou o fim do serviço para 18 de setembro de 2023. Não comece projeto novo nele.</li><li><strong>Blynk:</strong> a versão antiga foi encerrada. Use o Blynk atual, que tem outro aplicativo e outra biblioteca.</li><li><strong>Codebender:</strong> o codebender.cc foi encerrado. Use a Arduino IDE.</li></ul>`],
+      <ul><li><strong>Cayenne:</strong> o fim do serviço foi anunciado para 18 de setembro de 2023 (myDevices, 2023). Não comece projeto novo nele.</li><li><strong>Blynk:</strong> a versão antiga foi encerrada. Use o Blynk atual, que tem outro aplicativo e outra biblioteca.</li><li><strong>Codebender:</strong> o codebender.cc foi encerrado. Use a Arduino IDE.</li></ul>`],
 
     problemas: ['Consultar', 'Quando algo não funciona', () => `
       ${tab(['O que acontece', 'O que conferir'], [
@@ -362,8 +383,8 @@ void loop() {
       <p>Os arquivos da BEESP MF, como foram feitos. Clique para abrir em outra aba.</p>
       <div class="bm-arquivos">${[['brochura-v1.2.pdf', 'Pinout e brochura V1.2', 'PDF de 8 páginas: diagrama, soquete, dados técnicos e jumpers'], ['diagrama.png', 'Diagrama de pinos', 'Visão geral com relés, Arduino e conectores'], ['soquete-xbee.png', 'Soquete XBee', 'Versão anterior: HK3 e HK4 aparecem trocados'], ['placa.png', 'Placa BEESP MF 2019', 'Desenho da placa com a serigrafia'], ['conexoes.png', 'Conexões', 'Fotos com seis montagens']]
         .map(([a, n, d]) => `<a class="bm-moldura" href="${PASTA}${a}" target="_blank" rel="noopener">${a.endsWith('pdf') ? '<span class="pdf">PDF</span>' : `<img src="${PASTA}${a}" alt="" loading="lazy">`}<strong>${n}</strong>${d}</a>`).join('')}</div>
-      <h2>Outras fontes</h2>
-      <ul><li>Digi International, <em>XBee 3 RF Module Hardware Reference Manual</em>, 90001543: tensões e pinos do XBee 3.</li><li>Digi International, <em>XBee 3 Zigbee RF Module User Guide</em>, 90001539: comandos AT.</li><li>Ficha técnica do relé HK23F: limites dos contatos.</li><li>Ficha técnica do AMS1117: queda de tensão do regulador.</li><li>Espressif, documentação do ADC do ESP32 (ESP-IDF 4.4): uso do ADC2 com Wi-Fi.</li><li>myDevices, aviso de encerramento do Cayenne, 2023.</li></ul>
+      <h2>Referências</h2>
+      <ul class="bm-refs"><li>ADVANCED MONOLITHIC SYSTEMS. <strong>AMS1117</strong>: 1A low dropout voltage regulator. [S. l.]: AMS, [s. d.]. Disponível em: https://files.waveshare.com/upload/b/b8/AMS1117-datasheet.pdf. Acesso em: 22 dez. 2026.</li><li>DIGI INTERNATIONAL. <strong>XBee 3 RF Module</strong>: hardware reference manual. Rev. M. [S. l.]: Digi International, 2019a. (90001543).</li><li>DIGI INTERNATIONAL. <strong>XBee 3 Zigbee RF Module</strong>: user guide. Rev. F. [S. l.]: Digi International, 2019b. (90001539).</li><li>ENGEBOT TECNOLOGIA. <strong>BEESP-MF IoT</strong>: pinout e brochura. Versão 1.2. [S. l.]: EngeBOT Tecnologia, 2019.</li><li>ESPRESSIF SYSTEMS. <strong>Analog to Digital Converter (ADC)</strong>. ESP-IDF Programming Guide, v4.4. [S. l.]: Espressif Systems, [s. d.]. Disponível em: https://docs.espressif.com/projects/esp-idf/en/v4.4/esp32/api-reference/peripherals/adc.html. Acesso em: 22 dez. 2026.</li><li>EVER-WAY INDUSTRY COMPANY LIMITED. <strong>HK23F</strong>: subminiature high power relay. [S. l.]: Ever-way Industry, 2011. Disponível em: https://akademi.robolinkmarket.com/Data/EditorFiles/PDF/hk23f.PDF. Acesso em: 22 dez. 2026.</li><li>MYDEVICES. <strong>End-of-life announcement for Cayenne</strong>. [S. l.], 2023. Disponível em: https://community.mydevices.com/t/end-of-life-announcement-for-cayenne/18926. Acesso em: 22 dez. 2026.</li></ul>
       <p>A BEESP MF, o WROOMBEE, o LORABOT e o SIGBOT são projetos da EngeBOT Tecnologia. As outras marcas pertencem aos seus donos.</p>`],
   };
   const NOMES = Object.keys(CAPS);
@@ -401,7 +422,6 @@ void loop() {
     const d = b.dataset;
     if (d.bmCap) abrir(d.bmCap);
     else if (d.bmPeca) { E.peca = d.bmPeca; redesenhar('mapa'); }
-    else if (d.bmMod) { E.mod = +d.bmMod; redesenhar('soquete'); }
     else if (d.bmPronto) { E.uso = { ...PRONTOS[d.bmPronto][1] }; E.sens = [...PRONTOS[d.bmPronto][2]]; redesenhar('montador'); }
   });
   document.addEventListener('change', (ev) => {
