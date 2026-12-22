@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
 from . import beesp
+from . import comandos_at
 from . import config as C
 from . import provision
 from .acesso import COOKIE, Acesso
@@ -198,17 +199,31 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False), "application/json")
 
     def _node_api(self, raw_body: str):
-        """POST /api/no/<ação>: comandos da tela para um nó. Exige JSON (um formulário de outro site não consegue)."""
+        """POST /api/no/<ação> e /api/at/<ação>: comandos da tela para um XBee. Exige JSON (um formulário de outro site não consegue)."""
         if "application/json" not in self.headers.get("Content-Type", ""):
             return self._json(415, {"ok": False, "erro": "Envie JSON."})
         try:
             d = json.loads(raw_body or "{}")
+            if self.path == "/api/at/frame":
+                return self._json(200, {"ok": True, **self.gw.bridge.at.frame(d["hex"])})
             ieee = str(d["no"]).lower()
-            if len(ieee) != 16 or any(c not in "0123456789abcdef" for c in ieee):
+            if self.path.startswith("/api/at/") and ieee == comandos_at.LOCAL:
+                pass
+            elif len(ieee) != 16 or any(c not in "0123456789abcdef" for c in ieee):
                 raise beesp.ErroNo("Endereço do nó inválido.")
             cfg = self.gw.bridge.config
             acao = self.path.rsplit("/", 1)[-1]
-            if acao == "ler":
+            if self.path.startswith("/api/at/"):
+                at = self.gw.bridge.at
+                if acao == "ler":
+                    res = at.ler(ieee, d.get("cmds"))
+                elif acao == "gravar":
+                    res = at.gravar(ieee, d.get("valores"), d.get("gravar") is True)
+                elif acao == "executar":
+                    res = at.executar(ieee, str(d.get("cmd")), d.get("param"))
+                else:
+                    return self._json(404, {"ok": False, "erro": "Ação desconhecida."})
+            elif acao == "ler":
                 res = {"config": cfg.ler(ieee)}
             elif acao == "configurar":
                 res = cfg.configurar(ieee, d)
@@ -279,6 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": cadastrados,
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
                                     "demo": gw.demo, "login": self.acesso.exigido(), "status": {**gw.status(), "portas": portas(gw)}})
+        if u.path == "/api/at":
+            return self._json(200, {"grupos": comandos_at.catalogo()})
         if u.path == "/healthz":
             ok = gw.link.connected
             return self._send(200 if ok else 503, "ok" if ok else "serial desconectada", "text/plain")
@@ -341,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return self._deny()
         gw = self.gw
-        if self.path.startswith("/api/no/"):
+        if self.path.startswith(("/api/no/", "/api/at/")):
             return self._node_api(raw_body)
         if self.path.startswith("/api/admin/"):
             return self._admin_api(raw_body)

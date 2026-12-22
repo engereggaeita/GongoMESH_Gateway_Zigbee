@@ -17,12 +17,31 @@ def _b(v: int, n: int) -> bytes:
     return v.to_bytes(n, "big")
 
 
+def _fabrica(hv: int, ieee: str, nwk: int, nome: str, tipo: int) -> dict:
+    """Os demais registros do módulo, com os padrões do catálogo."""
+    from . import comandos_at as at
+    fora = "s2" if hv == XB3 else "xb3"
+    r = {}
+    for c, d in at.CATALOGO.items():
+        if d["tipo"] == at.ACAO or d.get("so") == fora or c in ("M0", "M1", "PD", "AV"):
+            continue
+        p = {**d, **(d.get("s2", {}) if hv != XB3 else {})}.get("padrao", 0)
+        r[c] = p.encode() if isinstance(p, str) else _b(p, d["bytes"])
+    r.update({"NI": nome.encode(), "SH": bytes.fromhex(ieee[:8]), "SL": bytes.fromhex(ieee[8:]), "MY": _b(nwk, 2), "ID": _b(0x1979, 8), "OP": _b(0x1979, 8),
+              "OI": _b(0x5C21, 2), "CH": b"\x10", "VR": _b(0x1014 if hv == XB3 else 0x23A7, 2), "MP": _b(0 if tipo == 2 else 0xFFFE, 2), "NC": b"\x14",
+              "NP": _b(0x54, 2), "%V": _b(3291 if hv == XB3 else 2810, 2), "TP": _b(27, 2), "DB": b"\x34", "PP": b"\x08"})
+    if hv != XB3:
+        r.pop("TP")
+    return r
+
+
 class NoSimulado:
     def __init__(self, ieee: str, nwk: int, nome: str, hv: int = XB3, tipo: int = 1):
         self.ieee, self.nwk, self.nome, self.tipo, self.mudo = ieee.upper(), nwk, nome, tipo, False
         self.r = {**{c: _b(0, 1) for c in ("D0", "D1", "D2", "D3", "D4", "P1", "SM")}, "D7": b"\x01", "P0": b"\x01",
                   "IR": _b(0, 2), "IC": _b(0, 2), "PR": _b(0x1FFF, 2), "DH": _b(0, 4), "DL": _b(0, 4),
                   "HV": bytes([hv, 0x44])}
+        self.r.update({c: v for c, v in _fabrica(hv, ieee, nwk, nome, tipo).items() if c not in self.r})
         if hv == XB3:
             self.r.update({"M0": _b(0, 2), "M1": _b(0, 2), "PD": _b(0x1FFF, 2), "AV": b"\x00"})
         self.pendente, self.gravado = {}, {}
@@ -44,8 +63,12 @@ class NoSimulado:
         if cmd == "IS":
             a = self.amostra()
             return (0, a) if a else (1, b"")
+        if cmd in ("CB", "FR", "NR", "SI", "RE"):
+            return 0, b""
         if cmd not in self.r:
             return 2, b""
+        if cmd in ("KY", "NK") and not param:
+            return 0, b""
         if not param:
             return 0, self.r[cmd]
         if cmd in ("P0", "P1") and param[-1] == 2 and "M0" not in self.r:
@@ -85,6 +108,8 @@ class SerialSimulada:
         self._out = bytearray()
         self.coordenador = {"SH": _b(0x0013A200, 4), "SL": _b(0x41C00D00, 4), "NI": b"CoordGongoMESH1", "ID": _b(0x1979, 8), "CH": b"\x10",
                             "AI": b"\x00", "VR": _b(0x1014, 2), "AP": b"\x01", "CE": b"\x01", "NJ": b"\xFF", "SC": b"\xFF\xFF", "MY": b"\x00\x00"}
+        self.coordenador = {**_fabrica(XB3, "0013A20041C00D00", 0, "", 0), "AV": b"\x00", "M0": _b(0, 2), "M1": _b(0, 2), "PD": _b(0xFFFF, 2), "HV": _b(0x4244, 2), **self.coordenador}
+        self.fila = {}
         self._cv = threading.Condition()
         self._leitor = xb.FrameReader()
 
@@ -110,11 +135,26 @@ class SerialSimulada:
                 for n in self.nos.values():
                     self._emite(bytes([xb.AT_RESPONSE, d[0]]) + b"ND\x00" + _b(n.nwk, 2) + bytes.fromhex(n.ieee)
                                 + n.nome.encode() + b"\x00\x00\x00" + bytes([n.tipo]) + b"\x00\xC1\x05\x10\x1E")
-            elif fr.type == xb.AT_COMMAND:
+            elif fr.type in (xb.AT_COMMAND, xb.AT_COMMAND_QUEUE):
                 cmd = d[1:3].decode()
-                if len(d) > 3:
-                    self.coordenador[cmd] = d[3:]
-                self._emite(bytes([xb.AT_RESPONSE, d[0]]) + d[1:3] + b"\x00" + (b"" if len(d) > 3 else self.coordenador.get(cmd, b"")))
+                st, val = 0, b""
+                if cmd == "AC":
+                    self.coordenador.update(self.fila)
+                    self.fila = {}
+                elif cmd in ("WR", "RE", "CB", "FR", "NR", "SI", "IS"):
+                    st = 1 if cmd == "IS" else 0
+                elif len(d) > 3:
+                    (self.fila if fr.type == xb.AT_COMMAND_QUEUE else self.coordenador)[cmd] = d[3:]
+                elif cmd in self.coordenador:
+                    val = b"" if cmd in ("KY", "NK") else self.coordenador[cmd]
+                else:
+                    st = 2
+                self._emite(bytes([xb.AT_RESPONSE, d[0]]) + d[1:3] + bytes([st]) + val)
+            elif fr.type == xb.TRANSMIT_REQUEST:           # confirma e, como um eco, devolve o texto
+                no = self.nos.get(d[1:9].hex().upper())
+                self._emite(bytes([xb.TRANSMIT_STATUS, d[0]]) + _b(no.nwk if no else 0xFFFD, 2) + b"\x00" + (b"\x00" if no else b"\x24") + b"\x00")
+                if no:
+                    self._emite(bytes([xb.RECEIVE_PACKET]) + bytes.fromhex(no.ieee) + _b(no.nwk, 2) + b"\x01" + d[13:])
             elif fr.type == xb.REMOTE_AT_COMMAND:
                 no = self.nos.get(d[1:9].hex().upper())
                 if no is None or no.mudo:

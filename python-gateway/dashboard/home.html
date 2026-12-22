@@ -6,6 +6,8 @@
   <title>GongoMESH Gateway | SiriNEO Things</title>
   <link rel="icon" href="painel/icone.png" type="image/png">
   <link rel="stylesheet" href="painel/painel.css">
+  <link rel="stylesheet" href="painel/teoria.css">
+  <link rel="stylesheet" href="painel/beesp-mf.css">
 </head>
 <body class="dark-theme">
   <div class="app">
@@ -33,7 +35,11 @@
           <button id="btn-terminal" aria-expanded="false" aria-controls="terminal-linhas"><i class="ic">&#xf120;</i><span>Terminal</span><code id="terminal-ultima"></code><i class="ic seta">&#xf077;</i></button>
           <button id="btn-limpar"><i class="ic">&#xf2ed;</i><span>Limpar</span></button>
         </div>
-        <div id="terminal-linhas" tabindex="0" aria-label="Frames enviados e recebidos"></div>
+        <div class="terminal-corpo">
+          <div id="terminal-linhas" role="listbox" tabindex="0" aria-label="Frames enviados e recebidos. Clique em um para ver embaixo"></div>
+          <div class="terminal-formato"><span class="modo mini" role="group" aria-label="Formato do frame escolhido"><button data-ver="hex">HEX</button><button data-ver="partes">Partes do frame</button><button data-ver="json">JSON</button></span><span id="terminal-qual"></span><button class="btn pequeno" id="btn-seguir" hidden>Voltar ao mais recente</button><button class="btn pequeno" id="btn-copiar" hidden>Copiar</button></div>
+          <div id="terminal-detalhe"></div>
+        </div>
       </section>
     </main>
   </div>
@@ -51,6 +57,9 @@
   </dialog>
   <div class="avisos" id="avisos" role="status" aria-live="polite"></div>
   <script src="assets/js/gauge.min.js"></script>
+  <script src="painel/xbee.js"></script>
+  <script src="painel/teoria.js"></script>
+  <script src="painel/beesp-mf.js"></script>
   <script src="painel/painel.js"></script>
 </body>
 </html>

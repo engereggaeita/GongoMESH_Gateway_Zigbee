@@ -116,7 +116,8 @@ class XBeeLink:
         if resp:
             with self._pending_lock:
                 slot = self._pending.get(key)
-                if slot is not None:
+                # comando diferente = resposta a um frame do console que usou o mesmo número
+                if slot is not None and slot["cmd"].upper() == resp.command.upper():
                     slot["responses"].append(resp)
                     slot["event"].set()
                     cb = slot.get("cb")
@@ -140,16 +141,16 @@ class XBeeLink:
             return self._fid
 
     def at(self, cmd: str, param: bytes = b"", timeout: float = 2.0, collect: float = 0.0,
-           on_response: Optional[Callable[[xb.AtResponse], None]] = None) -> List[xb.AtResponse]:
+           on_response: Optional[Callable[[xb.AtResponse], None]] = None, fila: bool = False) -> List[xb.AtResponse]:
         """Envia um comando AT e aguarda resposta(s). `collect` > 0 aguarda mais tempo (ex.: ND)."""
         if not self._ser:
             raise ConnectionError("Serial não conectada.")
         fid = self._next_id()
-        slot = {"event": threading.Event(), "responses": [], "cb": on_response}
+        slot = {"event": threading.Event(), "cmd": cmd, "responses": [], "cb": on_response}
         with self._pending_lock:
             self._pending[fid] = slot
         try:
-            self._write(xb.at_command(cmd, param, fid, self.escaped))
+            self._write(xb.at_command(cmd, param, fid, self.escaped, fila))
             slot["event"].wait(timeout)
             if collect:
                 time.sleep(collect)
@@ -169,6 +170,10 @@ class XBeeLink:
             except Exception:
                 log.exception("Falha no hook de TX")
 
+    def enviar(self, payload: bytes) -> None:
+        """Envia um frame já montado (sem 7E, tamanho e checksum), sem esperar resposta."""
+        self._write(xb.build_frame(payload, self.escaped))
+
     def remote_at(self, dest64: str, cmd: str, param: bytes = b"") -> None:
         """Envia AT remoto (sem aguardar resposta; ela chega como frame 0x97)."""
         self._write(xb.remote_at_command(dest64, cmd, param, self._next_id(), escaped=self.escaped))
@@ -177,7 +182,7 @@ class XBeeLink:
                        timeout: float = 5.0) -> Optional[xb.RemoteAtResponse]:
         """Envia AT remoto e aguarda a resposta (0x97) do nó. None = não respondeu a tempo."""
         fid = self._next_id()
-        slot = {"event": threading.Event(), "responses": []}
+        slot = {"event": threading.Event(), "cmd": cmd, "responses": []}
         with self._pending_lock:
             self._pending[("r", fid)] = slot
         try:
@@ -217,9 +222,12 @@ class XBeeLink:
             "my": hexv("MY"),
         }
 
-    def discover_nodes(self, wait: float = 8.0, on_node: Optional[Callable[[dict], None]] = None) -> List[dict]:
-        """ND via API: coleta as respostas durante `wait` s; `on_node` é chamado assim que cada nó responde."""
+    def discover_nodes(self, wait: Optional[float] = None, on_node: Optional[Callable[[dict], None]] = None) -> List[dict]:
+        """ND via API: coleta as respostas durante `wait` s (sem ele, o NT do módulo mais 2 s de folga); `on_node` é chamado assim que cada nó responde."""
         nodes: List[dict] = []
+        if wait is None:
+            nt = self.at_value("NT")
+            wait = max(8.0, int.from_bytes(nt, "big") / 10 + 2) if nt else 8.0
 
         def to_dict(r):
             n = xb.parse_nd_response(r)

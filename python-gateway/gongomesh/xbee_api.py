@@ -15,6 +15,7 @@ MAX_FRAME_LEN = 512  # folga sobre o maior frame real; acima disso é ruído na 
 # Tipos de frame
 AT_COMMAND = 0x08
 AT_COMMAND_QUEUE = 0x09
+TRANSMIT_REQUEST = 0x10
 AT_RESPONSE = 0x88
 MODEM_STATUS = 0x8A
 TRANSMIT_STATUS = 0x8B
@@ -46,10 +47,11 @@ def build_frame(payload: bytes, escaped: bool = False) -> bytes:
     return bytes([START]) + body
 
 
-def at_command(cmd: str, param: bytes = b"", frame_id: int = 1, escaped: bool = False) -> bytes:
+def at_command(cmd: str, param: bytes = b"", frame_id: int = 1, escaped: bool = False, fila: bool = False) -> bytes:
+    """Frame 0x08 (vale na hora) ou, com `fila`, 0x09 (só vale depois do AC)."""
     if len(cmd) != 2:
         raise ValueError("Comando AT deve ter 2 caracteres (ex.: 'NI').")
-    return build_frame(bytes([AT_COMMAND, frame_id]) + cmd.upper().encode() + param, escaped)
+    return build_frame(bytes([AT_COMMAND_QUEUE if fila else AT_COMMAND, frame_id]) + cmd.upper().encode() + param, escaped)
 
 
 REMOTE_AT_COMMAND = 0x17

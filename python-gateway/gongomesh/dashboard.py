@@ -12,6 +12,7 @@ import time
 from typing import Callable, Dict, Optional
 
 from . import beesp
+from . import comandos_at
 from . import xbee_api as xb
 
 log = logging.getLogger("gongomesh.dashboard")
@@ -106,10 +107,11 @@ class DashboardBridge:
         self.samples: Dict[str, dict] = {}    # ieee(lower) -> último frame de amostra
         self._nd_lock = threading.Lock()
         self.config = beesp.Configurador(gw)
+        self.at = comandos_at.ComandosAT(gw, self.config)
 
     # ---------- do gateway para o navegador ----------
     def on_rx(self, fr: xb.Frame) -> None:
-        self.hub.emit("update", hex_log("rx", bytes([fr.type]) + fr.data))
+        self.hub.emit("update", hex_log("rx", xb.build_frame(bytes([fr.type]) + fr.data)))
 
     def on_tx(self, raw: bytes) -> None:
         self.hub.emit("update", hex_log("tx", raw))

@@ -77,7 +77,10 @@
     }
     return null;
   }
-  const foraDoModo = (c) => `<div class="fora"><span>Agora: ${MODOS[cfg().pinos[c].modo].toLowerCase()}.</span><button class="btn pequeno" data-ir="config">Mudar em Configurar XBee</button></div>`;
+  const foraDoModo = (c) => `<div class="fora"><span>Agora: ${MODOS[cfg().pinos[c].modo].toLowerCase()}.</span><button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button></div>`;
+
+  // telas de comandos AT e console, em xbee.js
+  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual });
 
   // ---------- telas ----------
   const TELAS = {
@@ -86,8 +89,11 @@
     entrada: { nome: 'Entrada digital', grupo: 'BEESP MF', icone: 'f25a', html: telaEntrada, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     analogica: { nome: 'Leitura analógica', grupo: 'BEESP MF', icone: 'f625', html: telaAnalogica, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     pwm: { nome: 'Saída PWM', grupo: 'BEESP MF', icone: 'f83e', html: telaPwm, ouve: ['nos', 'config'], usaNo: true },
-    config: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaConfig, ouve: ['nos', 'config'], usaNo: true },
+    ...XB.telas,
+    config: { nome: 'Pinos da BEESP MF', grupo: 'Configuração', icone: 'f2db', html: telaConfig, ouve: ['nos', 'config'], usaNo: true },
     admin: { nome: 'Administração', grupo: 'Configuração', icone: 'f013', html: telaAdmin, ouve: [] },
+    teoria: { nome: 'Teoria Zigbee', grupo: 'Aprender', icone: 'f19d', html: () => window.TeoriaZigbee.html(), ouve: [] },
+    tutorial: { nome: 'Tutorial BEESP MF', grupo: 'Aprender', icone: 'f02d', html: () => window.TutorialBeesp.html(), ouve: [] },
   };
   let atual = 'dispositivos';
 
@@ -192,7 +198,7 @@
       const palco = k === 'chuva' ? `<div class="chuva"><i style="height:${tem ? q.v : 0}%"></i><b class="num">${tem ? br(q.v, 1) + '%' : 'N/D'}</b></div>` : '';
       const escolha = d.canal ? '' : `<label class="campo">Canal do sensor<select data-canal="${k}"><option value="">Sem sensor</option>${ANALOGICOS().map((x) => `<option value="${x}" ${x === c ? 'selected' : ''}>${S.pinos[x].dio}, no lugar de ${esc(S.pinos[x].sensor)}</option>`).join('')}</select></label>`;
       return `<div class="card g ${tem ? '' : 'sem'}"><h2>${d.nome}</h2><div class="palco" data-gauge="${k}" role="img" aria-label="${d.nome}: ${tem ? br(q.v, 1) : esc(q.motivo)}">${palco}</div>
-        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV` : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Configurar XBee</button>' : ''}${escolha}</div>`;
+        <div class="legenda num">${tem ? `Pino ${S.pinos[c].pino}, ${S.pinos[c].dio}, ${br(q.mv, 0)} mV` : esc(q.motivo)}</div>${q.config ? '<button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button>' : ''}${escolha}</div>`;
     }).join('') + '</div>';
   }
   function encaixarGauges() {
@@ -212,7 +218,7 @@
     if (imp) return barraNo() + imp;
     const a = S.amostras[S.no] || {}, b = a.beesp || {}, ms = cfg().ir_ms;
     const ativos = ANALOGICOS().filter((c) => cfg().pinos[c].modo === 'analogico');
-    const nota = !ativos.length ? '' : `<p class="nota">${ms ? `O nó envia uma leitura a cada ${br(ms / 1000, ms % 1000 ? 1 : 0)} s.` : 'O envio automático está desligado neste nó. Use Ler agora ou escolha um intervalo em Configurar XBee.'}</p>`;
+    const nota = !ativos.length ? '' : `<p class="nota">${ms ? `O nó envia uma leitura a cada ${br(ms / 1000, ms % 1000 ? 1 : 0)} s.` : 'O envio automático está desligado neste nó. Use Ler agora ou escolha um intervalo em Pinos da BEESP MF.'}</p>`;
     const vista = `<div class="modo" role="group" aria-label="Forma de exibição">${[['gauges', 'Gauges'], ['cartoes', 'Cartões e gráfico']].map(([v, n]) => `<button data-vista="${v}" aria-pressed="${S.vista === v}">${n}</button>`).join('')}</div>`;
     if (S.vista === 'gauges') return barraNo(ler + vista) + nota + telaGauges(b);
     return barraNo(ler + vista) + nota + '<div class="grade dupla">' + ANALOGICOS().map((c) => {
@@ -427,6 +433,7 @@
     const pg = $('pagina'), foco = document.activeElement, sel = foco && pg.contains(foco) ? seletor(foco) : null;
     pg.innerHTML = TELAS[atual].html();
     encaixarGauges();
+    if (TELAS[atual].pronto) TELAS[atual].pronto();
     if (sel) { const n = pg.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
   }
   function seletor(el) {       // refaz o foco depois de redesenhar
@@ -434,6 +441,7 @@
     return at.length ? el.tagName.toLowerCase() + at.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('') : null;
   }
   function mudou(tipo) {
+    if (tipo === 'nos') XB.nos();
     const el = document.activeElement;
     // não troca a tela debaixo de quem está com uma lista aberta ou arrastando o controle
     if (TELAS[atual].ouve.includes(tipo) && !(el && $('pagina').contains(el) && el.matches('select,input[type=range]'))) desenhar();
@@ -449,6 +457,8 @@
     $('pagina').textContent = ''; $('pagina').scrollTop = 0; S.excluir = S.admResultado = '';
     desenhar(); lerSeFaltar(); atualizarAdmin();
     if (t === 'admin') carregarAdmin();
+    if (TELAS[t].aoAbrir) TELAS[t].aoAbrir();
+    $('terminal').hidden = t === 'console';
   }
   function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
   function escolher(id) { S.no = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
@@ -459,7 +469,7 @@
     let r;
     try { r = await (await pedir('/socket/emit', { method: 'POST', body: JSON.stringify({ event: 'atCommand', data: { comando: 'ATND' } }) })).json(); } catch (e) { r = { ok: false, erro: 'o gateway não respondeu' }; }
     if (!r.ok) { S.pesquisando = false; avisar('Não foi possível pesquisar: ' + r.erro + '.', true); desenhar(); return; }
-    setTimeout(() => { if (S.pesquisando) { S.pesquisando = false; mudou('nos'); } }, 15000);
+    setTimeout(() => { if (S.pesquisando) { S.pesquisando = false; mudou('nos'); } }, 35000);
   }
   async function aplicar() {
     const f = S.form, id = S.no;
@@ -482,7 +492,7 @@
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (d.ir) return ir(d.ir);
-    if (d.config) { escolher(d.config); return ir('config'); }
+    if (d.config) { XB.abrirNo(d.config); return ir('xbee'); }
     if (d.cadastrar) { S.adotar = d.cadastrar; return atual === 'admin' ? atualizarAdmin() : ir('admin'); }
     if ('cadastrarManual' in d) return abrirCadastro('');
     if ('fecharCadastro' in d) { b.closest('form').hidden = true; return; }
@@ -546,12 +556,28 @@
     Object.entries(f.beesp || {}).forEach(([c, r]) => { const l = (h[c] ||= []); l.push({ ts, v: r.valor, u: r.unidade }); if (l.length > 120) l.shift(); });
     mudou('amostra');
   }
+  // terminal: a lista em cima e, embaixo, o frame escolhido (ou o último que chegou) em HEX, por partes ou em JSON
+  const T = { fixo: false, linha: null, ver: ['hex', 'partes', 'json'].includes(lembrar('gm-ver')) ? lembrar('gm-ver') : 'partes' };
+  function verFrame(p) {
+    if (T.linha) T.linha.removeAttribute('aria-selected');
+    T.linha = p; if (p) p.setAttribute('aria-selected', 'true');
+    detalhe();
+  }
+  function detalhe() {
+    document.querySelectorAll('[data-ver]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.ver === T.ver));
+    const f = T.linha && T.linha.frame; $('btn-copiar').hidden = !f; $('btn-seguir').hidden = !T.fixo;
+    if (!$('terminal').classList.contains('aberto')) return;
+    $('terminal-qual').textContent = f ? `${f.dir === '1' ? 'Enviado' : 'Recebido'} às ${f.hora.split(' ').pop()}${T.fixo ? '' : ', o mais recente'}` : '';
+    $('terminal-detalhe').innerHTML = f ? XB.detalhe(f, T.ver) : '<p class="sub">Quando um frame chegar, ele aparece aqui.</p>';
+  }
   function linha(d) {
-    const rot = { 1: 'Enviado', 2: 'Recebido' }[d.tpEvento], el = $('terminal-linhas'), txt = `[${d.hora}] ${rot ? rot + ': ' : ''}${d.texto}`;
+    XB.chegou(d);
+    const rot = { 1: 'Enviado', 2: 'Recebido' }[d.tpEvento], el = $('terminal-linhas'), txt = `[${d.hora}] ${rot ? rot + ': ' : ''}${rot ? XB.hexEspacado(d.texto) : d.texto}`;
     const p = document.createElement('div'); p.className = 't' + d.tpEvento; p.textContent = txt;
+    if (rot) { p.frame = { dir: d.tpEvento, hora: d.hora, hex: d.texto }; p.setAttribute('role', 'option'); if (!T.fixo) verFrame(p); }
     const fim = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
     el.append(p); while (el.childElementCount > 400) el.firstChild.remove();
-    if (fim) el.scrollTop = el.scrollHeight;
+    if (fim || !T.fixo) el.scrollTop = el.scrollHeight;
     $('terminal-ultima').textContent = txt;
     if (d.tpEvento === '3' && /^(Pesquisa concluída|Erro na pesquisa)/.test(d.texto)) { S.pesquisando = false; mudou('nos'); }
   }
@@ -668,9 +694,29 @@
   $('btn-sair').onclick = async () => { try { await fetch('/sair', { method: 'POST' }); } catch (e) { /* o login avisa se o gateway sumiu */ } location.replace('/login.html'); };
   $('btn-terminal').onclick = () => {
     const a = $('terminal').classList.toggle('aberto'); $('btn-terminal').setAttribute('aria-expanded', a);
+    document.body.classList.toggle('com-terminal', a); detalhe();
     if (a) $('terminal-linhas').scrollTop = $('terminal-linhas').scrollHeight;
   };
-  $('btn-limpar').onclick = () => { $('terminal-linhas').textContent = ''; $('terminal-ultima').textContent = ''; };
+  $('terminal-linhas').onclick = (e) => { const p = e.target.closest('div'); if (p && p.frame) { T.fixo = true; verFrame(p); } };
+  $('terminal-linhas').onkeydown = (e) => {
+    if (!['ArrowUp', 'ArrowDown'].includes(e.key) || !T.linha) return;
+    e.preventDefault(); let p = T.linha;
+    do p = e.key === 'ArrowUp' ? p.previousElementSibling : p.nextElementSibling; while (p && !p.frame);
+    if (p) { T.fixo = true; verFrame(p); p.scrollIntoView({ block: 'nearest' }); }
+  };
+  document.querySelectorAll('[data-ver]').forEach((b) => { b.onclick = () => { T.ver = b.dataset.ver; guardar('gm-ver', T.ver); detalhe(); }; });
+  $('btn-seguir').onclick = () => {
+    const el = $('terminal-linhas'), l = [...el.children].filter((p) => p.frame);
+    T.fixo = false; verFrame(l[l.length - 1] || null); el.scrollTop = el.scrollHeight;
+  };
+  $('btn-copiar').onclick = async () => {
+    const t = XB.texto(T.linha.frame, T.ver);
+    try { await navigator.clipboard.writeText(t); } catch (e) {       // sem HTTPS o navegador não libera a área de transferência
+      const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); document.execCommand('copy'); x.remove();
+    }
+    avisar('Copiado.');
+  };
+  $('btn-limpar').onclick = () => { $('terminal-linhas').textContent = ''; $('terminal-ultima').textContent = ''; T.fixo = false; verFrame(null); };
 
   tema(lembrar('gm-tema'));
   if (lembrar('gm-menu') === '0') document.body.classList.add('menu-oculto');

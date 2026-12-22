@@ -23,14 +23,18 @@ Para atualizar: `git pull && bash deploy/install.sh`.
 1. Pare o `web_panel.py` e qualquer Node antigo (usam a serial e a porta 8080).
 2. Na janela inicial, escolha a porta serial e o baud rate e clique em **Conectar**. Se o módulo ainda estiver em AP=0, use **Colocar em modo API**.
 3. **Administração**, passo 1: cole o **token do gateway** (`sneo_gw_...`). PAN e nome do coordenador ficam em Opções avançadas.
-4. **Administração**, passo 2: **Procurar nós** e **Cadastrar** com o token `sneo_dev_...`. Em **Configurar XBee**, defina os pinos de cada nó.
+4. **Administração**, passo 2: **Procurar nós** e **Cadastrar** com o token `sneo_dev_...`. Em **Pinos da BEESP MF**, defina os pinos de cada nó.
 5. Canais ADC padrão (BEESP MF V1.2): AD0=potenciômetro 2, AD1=potenciômetro 1, AD2=luz, AD3=temperatura, sem umidade. Ajuste `adc_temp`/`adc_hum` se a fiação for outra.
 
 ## Telas da BEESP MF (v2.2)
-- Menu lateral com botão sanduíche: Dispositivos, Saída digital, Entrada digital, Leitura analógica, Saída PWM e Configurar XBee.
+- Menu lateral com botão sanduíche: Dispositivos, Saída digital, Entrada digital, Leitura analógica, Saída PWM, Configurar XBee, Console e Pinos da BEESP MF.
 - Porta serial, baud rate e **Conectar** abrem numa janela ao entrar no painel (e pelo botão no alto do menu) e valem na hora, sem reiniciar o serviço. Se a porta não abrir, a anterior é mantida.
 - Pinagem da brochura V1.2 em `gongomesh/beesp.py` (um lugar só; as telas leem dali). Temperatura (TMP36) no AD3 e LDR no AD2.
-- `Configurar XBee` lê o nó, envia só o que muda, aplica tudo de uma vez (`AC`), confere lendo de novo e, se pedido, grava (`WR`).
+- `Pinos da BEESP MF` lê o nó, envia só o que muda, aplica tudo de uma vez (`AC`), confere lendo de novo e, se pedido, grava (`WR`).
+- `Configurar XBee` lê e grava os comandos AT do coordenador ou de qualquer nó, em grupos, com explicação, faixa e padrão. Guarda e carrega perfis em arquivo. No coordenador, os comandos que cortariam a serial do gateway (`BD`, `AP`, `RE`...) ficam bloqueados.
+- `Teoria Zigbee` (menu Aprender, ou `/teoria.html`) ensina redes Zigbee e os módulos da Digi, com as fontes citadas. `Tutorial BEESP MF` (ou `/beesp-mf.html`) ensina a placa, os jumpers e os pinos.
+- `Terminal`: clique em um frame para vê-lo em HEX, por partes ou em JSON.
+- `Console` monta frames `0x10`, `0x17` e `0x08`, calcula tamanho e checksum, e mostra enviados e recebidos em janelas separadas (Explicado, HEX, ASCII ou Decimal).
 - Leitura analógica em gauges ou em cartões com gráfico. Umidade e chuva ficam sem valor até alguém escolher o canal do sensor.
 - PWM (`P0`/`P1` = 2, `M0`/`M1`) só existe no XBee 3. Retire os jumpers J2 e J3 para não acionar os relés por PWM.
 - API: `GET /api/painel` e `POST /api/no/{ler,configurar,saida,pwm,amostrar}` (JSON).

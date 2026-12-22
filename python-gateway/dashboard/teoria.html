@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Teoria Zigbee | GongoMESH Gateway</title>
+  <link rel="icon" href="painel/icone.png" type="image/png">
+  <link rel="stylesheet" href="painel/painel.css">
+  <link rel="stylesheet" href="painel/teoria.css">
+</head>
+<body class="dark-theme">
+  <div class="app">
+    <main class="main">
+      <header class="topbar">
+        <a class="btn pequeno" href="home.html">Voltar ao painel</a>
+        <div class="titulo"><h1>Teoria Zigbee</h1><div class="trilha">Aprender</div></div>
+        <label class="tema"><select id="tema" aria-label="Cor do fundo"><option value="dark">Fundo preto</option><option value="gray">Fundo cinza</option><option value="light">Fundo claro</option></select></label>
+      </header>
+      <div class="pagina" id="pagina"></div>
+    </main>
+  </div>
+  <script src="painel/teoria.js"></script>
+  <script>
+    // Versão avulsa: mesma tela, com o tema do painel e atalhos que voltam para ele.
+    (function () {
+      var sel = document.getElementById('tema'), t = null;
+      try { t = localStorage.getItem('gm-tema'); } catch (e) { /* sem armazenamento */ }
+      function tema(n) {
+        if (['dark', 'gray', 'light'].indexOf(n) < 0) n = 'dark';
+        document.body.className = n + '-theme'; sel.value = n;
+        try { localStorage.setItem('gm-tema', n); } catch (e) { /* sem armazenamento */ }
+      }
+      sel.onchange = function () { tema(sel.value); };
+      tema(t);
+      document.getElementById('pagina').innerHTML = TeoriaZigbee.html();
+      document.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-ir]'); if (b) location.href = 'home.html#' + b.dataset.ir;
+      });
+    })();
+  </script>
+</body>
+</html>

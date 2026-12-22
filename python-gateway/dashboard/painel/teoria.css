@@ -1,0 +1,83 @@
+/* Tela "Teoria Zigbee". Usa as cores e os componentes de painel.css; tudo aqui começa com .tz. */
+.tz{display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;align-items:start}
+.tz-indice{position:sticky;top:0;max-height:calc(100dvh - 190px);overflow-y:auto}
+.tz-indice h2{font-size:12px;font-weight:600;color:var(--mudo);padding:0 12px;margin:16px 0 4px}
+.tz-indice h2:first-child{margin-top:0}
+.tz-indice button{display:block;width:100%;min-height:36px;padding:7px 12px;border:0;border-radius:8px;background:none;color:var(--texto2);font-size:13px;line-height:1.35;text-align:left}
+.tz-indice button:hover{background:var(--hover);color:var(--texto)}
+.tz-indice button[aria-current]{background:rgba(67,160,71,.14);color:var(--ativo);font-weight:600}
+.tz-escolha{display:none;margin-bottom:18px}
+.tz-escolha select{width:100%}
+.tz-texto{font-size:15px;line-height:1.65;color:var(--texto2);min-width:0}
+.tz-texto>h1{font-size:24px;font-weight:600;line-height:1.25;color:var(--texto);margin-bottom:10px;text-wrap:balance}
+.tz-texto>h1:focus,.tz-texto>h1:focus-visible{outline:none}
+.tz-texto>h2{font-size:18px;font-weight:600;line-height:1.3;color:var(--texto);margin:32px 0 8px}
+.tz-texto>p,.tz-texto>ul,.tz-texto>ol,.tz-texto>details{max-width:72ch;margin:0 0 14px}
+.tz-texto>ul,.tz-texto>ol{padding-left:22px}
+.tz-texto li{margin-bottom:6px}
+.tz-texto strong,.tz-texto dt{color:var(--texto)}
+.tz-texto code{font-size:.93em;color:var(--texto);overflow-wrap:anywhere}
+.tz-texto .nota{max-width:72ch;margin:18px 0;font-size:14px}
+.tz-texto .card{margin:18px 0}
+.tz-texto .card h2{color:var(--texto)}
+.tz-texto table{font-size:14px;line-height:1.5}
+.tz-texto th{white-space:normal}
+.tz-texto td{vertical-align:top}
+.tz-texto td:first-child{color:var(--texto);font-weight:500}
+.tz-ref{display:inline;border:0;background:none;padding:0 1px;font-size:12px;color:var(--marca);white-space:nowrap}
+.tz-ref:hover{text-decoration:underline}
+.tz-texto a{color:var(--marca)}
+.tz-fig{margin:20px 0;border-radius:12px;padding:18px}
+.tz-fig .rolagem>svg{display:block;width:100%;height:auto;min-width:600px;margin:0 auto}
+.tz-fig figcaption{font-size:13px;color:var(--texto2);margin-top:12px;max-width:80ch}
+.tz svg text{fill:var(--texto);font:500 13px Inter,"Segoe UI",sans-serif}
+.tz svg .m{fill:var(--texto2);font-weight:400;font-size:12px}
+.tz svg .c{text-anchor:middle}
+.tz svg .cx{fill:var(--hover);stroke:var(--borda)}
+.tz svg .ln{stroke:var(--mudo);stroke-width:1.5;fill:none}
+.tz svg .via{stroke:var(--marca);stroke-width:4;fill:none}
+.tz svg .pont{stroke-dasharray:5 5}
+.tz svg .coord{fill:#2e7d32}.tz svg .rot{fill:#0277bd}.tz svg .fim{fill:#8a5a00}
+.tz svg .no{fill:#fff;font-weight:600}
+.tz svg .fora{fill:var(--card);stroke:var(--mudo);stroke-width:2;stroke-dasharray:4 4}
+.tz svg .fora+text{fill:var(--mudo)}
+.tz svg .wifi{fill:var(--mudo);opacity:.28}
+.tz svg .canal{fill:var(--mudo);opacity:.55}.tz svg .canal.on{fill:var(--marca);opacity:1}
+.tz-controles{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:0 0 14px}
+.tz-controles input[type=text]{width:140px}
+.tz-controles .modo{flex-wrap:wrap}
+.tz-saida{font-size:14px;color:var(--texto);min-height:22px;margin-top:12px}
+.tz-saida b{font-weight:600}
+.tz-legenda{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-top:10px}
+.tz-legenda span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;background:var(--cor)}
+.tz-frame-in{display:block;width:100%;min-height:72px;padding:10px 12px;border:1px solid var(--borda);border-radius:8px;background:var(--campo);color:var(--texto);font:14px/1.6 Consolas,"Courier New",monospace;resize:vertical}
+.tz-bytes{display:flex;flex-wrap:wrap;gap:8px 4px;margin:16px 0}
+.tz-bytes button{border-radius:8px;padding:6px 8px;font:600 14px/1.3 Consolas,"Courier New",monospace;color:var(--texto);max-width:100%;overflow-wrap:anywhere;text-align:left}
+.tz-bytes button:hover{--miolo:var(--hover)}
+.tz-bytes button[aria-pressed=true]{--miolo:var(--azul);color:#04202e}
+.tz-bytes button.ruim{--cor1:#ff8a80;--cor2:#e5534b}
+.tz-campos tr[data-tz-campo]{cursor:pointer}
+.tz-campos tr.sel{background:var(--hover)}
+.tz-campos tr.sel{outline:2px solid var(--marca);outline-offset:-2px}
+.tz-campos td:nth-child(2){font-family:Consolas,"Courier New",monospace;overflow-wrap:anywhere;min-width:90px}
+.tz-bits{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.tz-bits button{border:1px solid var(--borda);border-radius:8px;background:var(--hover);padding:7px 2px;text-align:center;font-size:11px;line-height:1.35;color:var(--texto2);min-width:0;overflow-wrap:anywhere}
+.tz-bits button b{display:block;font:600 19px/1.3 Consolas,"Courier New",monospace;color:var(--texto)}
+.tz-bits button small{display:block;font-size:11px;color:var(--mudo)}
+.tz-bits button[aria-pressed=true]{background:var(--azul);border-color:var(--azul);color:#04202e}
+.tz-bits button[aria-pressed=true] b,.tz-bits button[aria-pressed=true] small{color:#04202e}
+.tz-bits button:disabled{opacity:.45}
+.tz-grande{font:600 26px/1.3 Consolas,"Courier New",monospace;color:var(--texto)}
+.tz-codigo{margin:16px 0;padding:14px 16px;border:1px solid var(--borda);border-radius:8px;background:var(--campo);color:var(--texto);font:13px/1.6 Consolas,"Courier New",monospace;overflow-x:auto;white-space:pre}
+.tz-texto>details{border:1px solid var(--borda);border-radius:8px;padding:12px 16px;margin-top:26px}
+.tz-texto>details summary{font-size:14px;color:var(--texto)}
+.tz-texto>details p{margin-top:8px;font-size:14px}
+.tz-passa{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:34px;padding-top:18px;border-top:1px solid var(--borda)}
+.tz-gloss{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr);gap:10px 20px;max-width:82ch}
+.tz-gloss dt{font-weight:600}
+.tz-lista-ref{list-style:none;padding:0!important}
+.tz-lista-ref li{display:grid;grid-template-columns:34px minmax(0,1fr);padding:10px 8px;border-bottom:1px solid var(--borda);margin:0;overflow-wrap:anywhere}
+.tz-lista-ref li.sel{background:var(--hover);outline:2px solid var(--marca);border-radius:8px}
+.tz-lista-ref small{display:block;color:var(--mudo);font-size:13px}
+@media(max-width:1180px){.tz{grid-template-columns:minmax(0,1fr);gap:0}.tz-indice{display:none}.tz-escolha{display:flex}}
+@media(max-width:640px){.tz .rolagem:has(>svg)::before{content:"Arraste a figura para o lado";position:sticky;left:0;display:inline-block;font-size:12px;color:var(--texto2);margin-bottom:8px}.tz-fig,.tz-texto .card{padding:14px 12px}.tz-bits{grid-template-columns:repeat(4,minmax(0,1fr))}.tz-gloss{grid-template-columns:1fr;gap:2px}.tz-gloss dd{margin-bottom:12px}.tz-passa .btn{width:100%}}

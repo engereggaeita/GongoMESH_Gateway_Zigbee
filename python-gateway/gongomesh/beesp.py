@@ -224,7 +224,7 @@ class Configurador:
             raise ErroNo("Pino inválido.")
         v = int.from_bytes(self._cmd(ieee, cmd), "big")
         if modo_do_valor(cmd, v) != modo:
-            raise ErroNo(f"O pino {PINOS[cmd]['pino']} não está configurado para isso. Ajuste em Configurar XBee.")
+            raise ErroNo(f"O pino {PINOS[cmd]['pino']} não está configurado para isso. Ajuste em Pinos da BEESP MF.")
 
     def saida(self, ieee: str, cmd: str, ligar: bool) -> dict:
         lock = self._exclusivo()
