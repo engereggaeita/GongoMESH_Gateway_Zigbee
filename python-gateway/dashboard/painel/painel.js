@@ -251,11 +251,11 @@
       g.update({ valueBox: q.v !== undefined });
       g.value = q.v !== undefined ? q.v : g.options.minValue;
     });
-    medirGauges(); medirCartoes();
+    if (S.cheia) medirCheia(); else { medirGauges(); medirCartoes(); }
   }
   // os seis cabem na tela: 3 x 2 quando há altura, ou todos em uma linha; no celular, 2 por linha
   function medirGauges() {
-    const el = $('pagina').querySelector('.gauges'); if (!el) return;
+    const el = $('pagina').querySelector('.gauges'); if (!el || S.cheia) return;
     const pg = $('pagina'), W = el.clientWidth, H = pg.clientHeight - (el.getBoundingClientRect().top - pg.getBoundingClientRect().top + pg.scrollTop) - 20, VAO = 12, LADOS = 32, RESTO = 126;
     const lado = (col) => Math.min((W - VAO * (col - 1)) / col - LADOS, (H - VAO * (6 / col - 1)) / (6 / col) - RESTO, 250);
     let col = 3; if (W < 700) col = 2; else if (lado(3) < 180 && lado(6) > lado(3)) col = 6;
@@ -276,14 +276,14 @@
   }
   // os cartões ocupam a tela toda: 2 x 2 quando há altura, ou todos em uma linha; no celular, um por linha
   function medirCartoes() {
-    const el = $('pagina').querySelector('.leituras'); if (!el) return;
+    const el = $('pagina').querySelector('.leituras'); if (!el || S.cheia) return;
     const pg = $('pagina'), W = el.clientWidth, VAO = 12, n = el.children.length, tab = el.nextElementSibling, det = tab && tab.querySelector('details');
     const resto = !tab ? 0 : 16 + tab.offsetHeight - (det && det.open ? det.offsetHeight - det.querySelector('summary').offsetHeight : 0);
     const H = pg.clientHeight - (el.getBoundingClientRect().top - pg.getBoundingClientRect().top + pg.scrollTop) - resto - 33, alt = (H - VAO) / 2;
     const col = W < 700 ? 1 : alt < 205 && W >= 900 ? n : Math.min(n, 2);
     el.style.setProperty('--colunas', col); el.style.minHeight = W < 700 ? '' : Math.floor(H) + 'px';
   }
-  new ResizeObserver(() => medirCartoes()).observe($('pagina'));
+  new ResizeObserver(() => { medirCartoes(); if (CURSO[atual]) CURSO[atual][1]().alinhar(); }).observe($('pagina'));
 
   function telaAnalogica() {
     const imp = impedimento();
@@ -295,15 +295,52 @@
     const lidos = ativos.map((c) => b[c]).filter(Boolean), limite = lidos.length > 1 && lidos.every((r) => r.contagem >= 1022)
       ? '<p class="nota alerta">Todas as entradas estão no valor máximo (1023). Confira se este XBee está na BEESP MF: sem os sensores ligados, os valores não valem.</p>' : '';
     const vista = `<div class="modo" role="group" aria-label="Forma de exibição">${[['gauges', 'Gauges'], ['cartoes', 'Cartões e gráfico']].map(([v, n]) => `<button data-vista="${v}" aria-pressed="${S.vista === v}">${n}</button>`).join('')}</div>`;
-    if (S.vista === 'gauges') return barraNo(ler + vista + nota) + limite + telaGauges(b);
-    return barraNo(ler + vista + nota) + limite + '<div class="grade leituras">' + ANALOGICOS().map((c) => {
+    const cheia = `<button class="btn cheia-botao" data-cheia="${S.cheia ? '' : '1'}">${ic(S.cheia ? 'f066' : 'f065')}${S.cheia ? 'Sair da tela inteira' : 'Tela inteira'}</button>`;
+    if (S.cheia) {
+      return `<div class="cheia-topo"><strong>${esc(nomeNo(S.no))}</strong>${vista}${ler}${cheia}</div><div class="cheia-corpo">${S.vista === 'gauges' ? telaGauges(b) : cartoes(b)}${ativos.length ? `<div class="card cheia-tabela">${lidas(ativos, 5)}</div>` : ''}</div>`;
+    }
+    if (S.vista === 'gauges') return barraNo(ler + vista + nota + cheia) + limite + telaGauges(b);
+    return barraNo(ler + vista + nota + cheia) + limite + cartoes(b) + (ativos.length ? `<div class="card"><details ${S.tabela ? 'open' : ''} data-tabela><summary>Ver as leituras em tabela</summary><div class="rolagem">${lidas(ativos)}</div></details></div>` : '');
+  }
+  const CURTO = { D0: 'Pot. 2', D1: 'Pot. 1', D2: 'Luz', D3: 'Temp.' };   // cabeçalho em tela pequena
+  const lidas = (cs, linhas) => `<table class="lidas"><thead><tr><th>Horário</th>${cs.map((c) => `<th class="${COR[c]}"><span class="longo">${S.pinos[c].sensor}</span><span class="curto">${CURTO[c]}</span></th>`).join('')}</tr></thead><tbody>${tabela(cs, linhas)}</tbody></table>`;
+  function cartoes(b) {
+    return '<div class="grade leituras">' + ANALOGICOS().map((c) => {
       const p = S.pinos[c], r = b[c], ok = cfg().pinos[c].modo === 'analogico', max = ok && r && parado(c);
       return `<div class="card pino ${COR[c]}"><div class="pino-topo"><div><h2>${p.sensor}</h2><div class="sub">Pino ${p.pino}, ${p.dio}</div></div>${ok && r ? `<div class="valor ${max ? 'duvida' : ''}">${br(r.valor, 1)}<small>${r.unidade}</small></div>` : ''}</div>${!ok ? foraDoModo(c) : !r ? '<div class="sub">Aguardando a primeira leitura</div>'
         : `${max ? avisoParado(c, r) : (r.unidade === '%' ? `<div class="medidor"><i style="width:${Math.max(0, Math.min(100, r.valor))}%"></i></div>` : '') + `<div class="sub num">${br(r.mv, 0)} mV, contagem ${r.contagem} de 1023</div>${grafico(c)}`}`}</div>`;
-    }).join('') + '</div>' + (ativos.length ? `<div class="card"><details ${S.tabela ? 'open' : ''} data-tabela><summary>Ver as leituras em tabela</summary><div class="rolagem"><table><thead><tr><th>Horário</th>${ativos.map((c) => `<th class="${COR[c]}">${S.pinos[c].sensor}</th>`).join('')}</tr></thead><tbody>${tabela(ativos)}</tbody></table></div></details></div>` : '');
+    }).join('') + '</div>';
   }
-  function tabela(cs) {
-    const h = S.historico[S.no] || {}, ts = [...new Set(cs.flatMap((c) => (h[c] || []).map((q) => q.ts)))].sort((x, y) => y - x).slice(0, 20);
+  // tela inteira: esconde menu e barras e reparte a tela entre as leituras e a tabela, sem rolagem.
+  // No iPhone o navegador não libera a tela inteira para a página; lá só as barras do painel somem.
+  function telaCheia(liga) {
+    S.cheia = liga; document.body.classList.toggle('cheia', liga);
+    const d = document.documentElement;
+    if (liga && d.requestFullscreen) d.requestFullscreen().catch(() => {});
+    if (!liga && document.fullscreenElement) document.exitFullscreen();
+    if (atual === 'analogica') desenhar();
+  }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && S.cheia) telaCheia(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.cheia) telaCheia(false); });
+  function medirCheia() {
+    const corpo = $('pagina').querySelector('.cheia-corpo'); if (!corpo) return;
+    const W = corpo.clientWidth, H = corpo.clientHeight, aoLado = H < 520 && W > H;
+    corpo.classList.toggle('ao-lado', aoLado); corpo.classList.toggle('compacta', W < 700 || H < 520);
+    const el = corpo.querySelector('.grade'), w = el.clientWidth, h = el.clientHeight, n = el.children.length, VAO = 10;
+    if (el.classList.contains('leituras')) { el.style.setProperty('--colunas', Math.min(n, 2)); return; }
+    const pequena = corpo.classList.contains('compacta'), LADOS = pequena ? 16 : 30, FOLGA = pequena ? 34 : 56;   // bordas e espaços do cartão
+    const lado = (col) => {
+      el.style.setProperty('--colunas', col);
+      const lin = Math.ceil(n / col), textos = Math.max(...[...el.children].map((c) => c.querySelector('h2').offsetHeight + c.querySelector('.legenda').offsetHeight));
+      return Math.min((w - VAO * (col - 1)) / col - LADOS, (h - VAO * (lin - 1)) / lin - textos - FOLGA);
+    };
+    const [col, maior] = [2, 3, 6].map((c) => [c, lado(c)]).reduce((a, c) => (c[1] > a[1] ? c : a));
+    el.style.setProperty('--colunas', col); el.style.setProperty('--lado', Math.max(48, Math.floor(maior)) + 'px');
+  }
+  new ResizeObserver(medirCheia).observe($('pagina'));
+
+  function tabela(cs, linhas = 20) {
+    const h = S.historico[S.no] || {}, ts = [...new Set(cs.flatMap((c) => (h[c] || []).map((q) => q.ts)))].sort((x, y) => y - x).slice(0, linhas);
     return ts.map((t) => `<tr class="num"><td>${hora(t)}</td>${cs.map((c) => { const q = (h[c] || []).find((x) => x.ts === t); return `<td class="${COR[c]}">${q ? br(q.v, 1) + ' ' + q.u : ''}</td>`; }).join('')}</tr>`).join('');
   }
 
@@ -571,6 +608,7 @@
     const pg = $('pagina'), foco = document.activeElement, sel = foco && pg.contains(foco) ? seletor(foco) : null;
     pg.innerHTML = TELAS[atual].html();
     encaixarGauges();
+    if (CURSO[atual]) CURSO[atual][1]().alinhar();
     if (TELAS[atual].pronto) TELAS[atual].pronto();
     if (sel) { const n = pg.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
   }
@@ -632,6 +670,7 @@
   };
   function ir(t, modo = '') {
     if (!TELAS[t]) t = 'dispositivos';
+    if (S.cheia && t !== 'analogica') telaCheia(false);
     atual = t;
     document.body.classList.remove('menu-aberto');
     $('titulo').textContent = TELAS[t].nome; $('trilha').textContent = TELAS[t].grupo;
@@ -689,6 +728,7 @@
     if (d.admin) return acaoAdmin(d.admin);
     if ('excluir' in d) { S.excluir = d.excluir; return atualizarAdmin(); }
     if (d.excluirSim) { S.excluir = ''; if ((await admin('excluir', { ieee: d.excluirSim })).ok) avisar('Dispositivo excluído.'); return; }
+    if ('cheia' in d) return telaCheia(!!d.cheia);
     if (d.vista) { S.vista = d.vista; guardar('gm-vista', d.vista); return desenhar(); }
     if (d.saida) {
       b.disabled = true;

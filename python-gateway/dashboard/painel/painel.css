@@ -13,6 +13,15 @@ button:disabled{cursor:not-allowed;opacity:.5}
 :focus-visible{outline:2px solid var(--marca);outline-offset:2px}
 [hidden]{display:none!important}
 .ic{font:900 1em/1 FA;font-style:normal;display:inline-block;min-width:1.25em;text-align:center}
+/* Barra de rolagem fina, na cor dourada da logo */
+:root{--rolo:#d9ae3a;--rolo-vivo:#fbc93d}
+body.light-theme{--rolo:#c79a22;--rolo-vivo:#a87d0e}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:10px;background:var(--rolo) padding-box}
+::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--rolo-vivo)}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--rolo) transparent}}
 .app{display:flex;height:100vh;height:100dvh;overflow:hidden}
 
 .sidebar{width:var(--sidebar);flex-shrink:0;background:var(--lado);border-right:1px solid var(--borda);display:flex;flex-direction:column;transition:margin-left .25s,transform .25s,visibility .25s;z-index:30}
@@ -402,3 +411,37 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .nota.erro{--cor1:#ff8a80;--cor2:#e5534b}
 .aviso.erro{--cor1:#ff8a80;--cor2:#e5534b}
 .monta .fr:has([aria-invalid=true]){--cor1:#ff8a80;--cor2:#e5534b}
+
+/* Leitura analógica: tabela centralizada e tela inteira */
+.lidas th,.lidas td{text-align:center}
+.cheia-botao{margin-left:auto;order:9}
+.cheia .sidebar,.cheia .backdrop,.cheia .topbar,.cheia .navega,.cheia .demo,.cheia .terminal{display:none}
+.cheia .pagina{display:flex;flex-direction:column;gap:10px;overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.cheia .pagina>*{width:100%;max-width:none;margin:0}
+.cheia-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;flex-shrink:0}
+.cheia-topo strong{font-size:16px}.cheia-topo .cheia-botao{margin-left:0}
+.cheia-corpo{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.cheia-corpo>.grade{flex:1;min-width:0;min-height:0;margin:0;gap:10px;grid-auto-rows:minmax(0,1fr)}
+.cheia-corpo .card{margin:0;min-width:0;min-height:0;overflow:hidden}
+.cheia-tabela{flex-shrink:0;padding:8px 14px}
+.cheia-tabela td{padding:7px 10px;font-size:14px}.cheia-tabela th{padding:6px 10px;font-size:13px}.cheia-tabela tr:last-child td{border-bottom:0}
+.cheia-corpo .card.g{justify-content:center;gap:6px;padding:10px 12px}.cheia-corpo .g select,.cheia-corpo .g .btn{display:none}
+.cheia-corpo .g h2{font-size:16px}.cheia-corpo .g .legenda{font-size:13px}
+.cheia-corpo .leituras .valor{font-size:clamp(30px,5vh,56px)}
+.cheia-corpo.ao-lado{flex-direction:row}
+.ao-lado>.cheia-tabela{width:38%;display:grid;align-content:center}
+.compacta .cheia-tabela{padding:4px 6px}
+.compacta .cheia-tabela th,.compacta .cheia-tabela td{padding:4px 3px;font-size:11px;line-height:1.25;white-space:normal}
+.compacta .card.g{gap:2px;padding:4px 6px}.compacta .g h2{font-size:12px;line-height:1.25}.compacta .g .legenda{font-size:10.5px;line-height:1.25;min-height:0}
+.compacta .leituras .pino{gap:6px;padding:8px 10px}.compacta .leituras h2{font-size:13px;line-height:1.25}.compacta .leituras .valor{font-size:22px}.compacta .leituras .valor small{font-size:12px}
+.compacta .leituras .pino-topo .sub,.compacta .leituras .faixa span:nth-child(2){display:none}.compacta .leituras .sub.num{font-size:11px;white-space:normal}.compacta .leituras .graf{min-height:20px}.compacta .leituras .faixa{font-size:11px}
+.compacta .parado{font-size:11px}
+.cheia .cheia-topo .modo button{white-space:nowrap}
+@media(max-width:699px),(max-height:520px){.cheia-topo .btn,.cheia-topo .modo button{min-height:36px;padding:0 10px;font-size:12px}.cheia-topo strong{font-size:14px}}
+@media(max-width:640px){.barra .cheia-botao{margin-left:0}}
+.cheia-corpo .leituras>.card{text-align:center;align-content:center;justify-content:center}
+.cheia-corpo .leituras .pino-topo{justify-content:center}
+.cheia-corpo .fora{flex-direction:column;justify-content:center;align-items:center;gap:8px}
+.lidas .curto,.compacta .lidas .longo{display:none}.compacta .lidas .curto{display:inline}
+.compacta .g .legenda{min-height:1.25em}
+.cheia-corpo .g h2{min-height:1.25em}

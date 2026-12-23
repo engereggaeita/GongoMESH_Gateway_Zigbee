@@ -61,7 +61,7 @@ window.TutorialBeesp = (function () {
     i2c: ['Conectores I2C e DHT', 108, 182, 116, 58, 'Para display OLED de 0,96" e sensores I2C. As duas fileiras têm ordem de pinos diferente, então confira antes de encaixar.', { 'I2C-1': 'GND, SDA, SCL, 3V3', 'I2C-2': '3V3, GND, SDA, SCL', WROOMBEE: 'SDA GPIO21, SCL GPIO22', Arduino: 'SDA A4, SCL A5' }],
     uart: ['Conector serial P1 (TIBEE/USB)', 102, 335, 30, 130, 'Liga o módulo do soquete ao computador pelo adaptador TIBEE/USB, para usar o XCTU ou gravar o WROOMBEE.', { 'Ordem': 'NC, TX, RX, GND, VCC de 3,3 V' }],
     buzzer: ['Microbuzzer', 196, 323, 44, 58, 'É do tipo sem oscilador: precisa receber um tom, perto de 4 kHz, e não só nível alto.', { WROOMBEE: 'GPIO23, com a chave em ubuzzer-on', Arduino: 'D13 ou D7, com o jumper a', 'ESP8266-01': 'GPIO2, com o jumper a' }],
-    chave: ['Chave do buzzer', 152, 387, 58, 64, 'Escolhe se o pino 5 do soquete vai para o buzzer. Com XBee, deixe em ubuzzer-off: nele o pino 5 é o reset.', { Soquete: 'pino 5' }],
+    chave: ['Chave deslizante (buzzer)', 152, 387, 58, 64, 'Liga ou desliga o acesso ao pino 5 do soquete. Atenção: no XBee o pino 5 é o reset. Com a chave ligada, o XBee reinicia. Ligue só com o WROOMBEE.', { Soquete: 'pino 5', XBee: 'desligada (ubuzzer-off)', WROOMBEE: 'ligada (ubuzzer-on), para usar o buzzer no GPIO23' }],
     rgb: ['LED RGB 5050', 39, 442, 48, 52, 'Pensado para o WROOMBEE. Com XBee, os pinos 4 e 9 chegam ao verde e ao vermelho, mas o azul está em um pino reservado.', { WROOMBEE: 'verde GPIO33, azul GPIO32, vermelho GPIO17', XBee: 'verde pino 4 (P2), vermelho pino 9 (D8)' }],
     j45: ['Jumpers J4 e J5', 96, 484, 56, 52, 'Ligam a serial do módulo do soquete à plataforma embaixo do shield. J4 é o TX e J5 é o RX. Retire os dois para gravar o Arduino ou usar o adaptador USB.', {}],
     reset: ['Botão RESET', 151, 487, 40, 32, 'Reinicia a montagem.', {}],
@@ -126,6 +126,16 @@ window.TutorialBeesp = (function () {
       <image href="${PASTA}soquete-placa.png" x="548" y="250" width="400" height="540" clip-path="url(#bm-c)"/>
       ${topo(30, 'XBee', 'xb')}${topo(154, 'WROOM', 'wr')}${topo(L - 132, 'XBee', 'xb')}${topo(L - 256, 'WROOM', 'wr')}
       <text class="tit" x="437" y="329">Na BEESP MF</text><text class="tit" x="${L - 437}" y="329">Na BEESP MF</text>${s}</svg></div>`;
+  }
+
+  // As duas posições da chave deslizante: desligada com XBee, ligada com WROOMBEE
+  function wChave() {
+    const lado = (x, liga, modulo, pino, fim) => `<text x="${x + 200}" y="24">${modulo}</text><text class="m" x="${x + 200}" y="44">chave ${liga ? 'ligada' : 'desligada'}</text>
+      <rect class="pino5" x="${x + 10}" y="82" width="96" height="46" rx="6"/><text x="${x + 58}" y="102">pino 5</text><text x="${x + 58}" y="119" style="fill:#fff;font-size:12px">${pino}</text>
+      <path class="${liga ? 'fio' : 'aberto'}" d="M${x + 108} 105H${x + 146}M${x + 254} 105H${x + 292}"/>
+      <rect x="${x + 146}" y="78" width="108" height="54" rx="8" fill="#a9b0c4" stroke="#6b7186"/><rect x="${x + 158}" y="96" width="84" height="18" rx="4" fill="#5c6274"/><rect x="${liga ? x + 158 : x + 204}" y="90" width="38" height="30" rx="4" fill="${liga ? '#2e7d32' : '#33363f'}"/><text x="${x + 177}" y="152" class="m">ON</text>
+      <rect class="cx" x="${x + 294}" y="82" width="96" height="46" rx="6"/><text x="${x + 342}" y="110">buzzer</text><text class="m" x="${x + 200}" y="184">${fim}</text>`;
+    return `<div class="rolagem"><svg class="bm-chave" viewBox="0 0 860 200" role="img" aria-label="Com XBee, a chave fica desligada e o pino 5, que é o reset, fica livre. Com WROOMBEE, a chave fica ligada e o pino 5 chega ao buzzer">${lado(10, false, 'Com XBee', 'RESET', 'O reset fica livre, e o XBee trabalha.')}<path d="M430 14V190" stroke="var(--borda)"/>${lado(450, true, 'Com WROOMBEE', 'GPIO23', 'O GPIO23 toca o buzzer.')}</svg></div>`;
   }
 
   function montar(uso, sensores) {
@@ -198,6 +208,16 @@ window.TutorialBeesp = (function () {
       <p>O soquete tem 20 pinos, na numeração padrão do XBee: 1 a 10 de um lado e 11 a 20 do outro. Siga a seta de fora para dentro: o nome do pino no XBee, no WROOMBEE (WROOM na figura) e o que ele aciona na BEESP MF.</p>
       ${jogo('soquete')}
       <p>Os pinos 6, 7, 11 e 12 atendem três peças cada um: LED, relé e botão. Os jumpers escolhem qual delas fica ligada, e cada pino faz <strong>uma função por vez</strong>. Os sensores usam pinos só deles e funcionam junto com qualquer escolha.</p>
+      <h2>A chave deslizante e o pino 5</h2>
+      <p>Ao lado do soquete, embaixo do conector P1, há uma chave pequena que desliza para os lados. Ela liga e desliga o acesso ao <strong>pino 5</strong> do soquete. Ligada, o pino 5 fica conectado ao microbuzzer. Desligada, ele fica livre.</p>
+      <div class="bm-perigo" role="note"><span class="sinal-perigo" aria-hidden="true">!</span><div><p><strong>ATENÇÃO: com XBee no soquete, deixe a chave DESLIGADA.</strong></p><p>No padrão XBee, o pino 5 é o RESET. Se a chave estiver ligada (fechada), o módulo XBee é reiniciado. Ligue a chave apenas se for usar o WROOMBEE da SiriNEO Technologies.</p></div></div>
+      <div class="bm-moldura">${wChave()}</div>
+      ${tab(['Módulo no soquete', 'O que é o pino 5', 'Posição da chave', 'O que acontece'], [
+        ['XBee, XBee 3 e outros do padrão XBee', 'RESET', '<strong>Desligada</strong> (ubuzzer-off)', 'O módulo funciona normalmente. O buzzer não toca.'],
+        ['XBee, XBee 3 e outros do padrão XBee', 'RESET', 'Ligada (ubuzzer-on)', '<strong class="texto-erro">O módulo reinicia e pode não entrar na rede.</strong>'],
+        ['WROOMBEE', 'GPIO23', '<strong>Ligada</strong> (ubuzzer-on)', 'O programa toca o buzzer com <code>tone(23, 4000)</code>.'],
+        ['WROOMBEE, sem usar o buzzer', 'GPIO23', 'Desligada (ubuzzer-off)', 'O GPIO23 fica livre.']])}
+      <p>A posição ligada é a do lado em que está impresso <strong>ON</strong> na placa. Troque o módulo e mexa na chave sempre com a placa desligada. Se o nó some da rede ou reinicia sozinho logo depois de encaixar o XBee, confira esta chave primeiro. ${cap('problemas', 'Ver outros problemas')}</p>
       <h2>A tabela completa</h2>
       ${tab(['Peça', 'XBee', 'WROOMBEE', 'Arduino', 'ESP-01', 'Jumper'], [
         ...Object.entries(LINHAS).map(([c, p]) => [`${p.led} (${p.cor}) e ${p.rele}<br>${p.pb}`, `pino ${p.pino}<br><code>${c}</code>, ${p.dio}`, p.esp, p.uno, p.e01 || '', `${p.jl}${p.jr ? ` e ${p.jr}` : ''}<br>${p.jb}`]),
@@ -229,7 +249,7 @@ window.TutorialBeesp = (function () {
     primeiros: ['Preparar', 'Primeira montagem com XBee', () => `
       <p>No fim deste capítulo, a placa responde ao gateway pelo rádio. Você precisa da BEESP MF, de uma fonte, de um XBee com firmware Zigbee e do gateway ligado.</p>
       <ol><li>Com tudo desligado, coloque os jumpers <strong>b, c, d, e, J2, J3</strong> e <strong>l, m, n, o</strong>. Deixe os outros de fora.</li>
-      <li>Ponha a chave do buzzer em <strong>ubuzzer-off</strong>. No XBee, o pino 5 é o reset.</li>
+      <li>Ponha a chave deslizante em <strong>desligada</strong> (ubuzzer-off). <strong class="texto-erro">No XBee, o pino 5 é o reset: com a chave ligada, o módulo reinicia.</strong> ${cap('soquete', 'Ver a chave')}</li>
       <li>Encaixe o XBee no soquete com a ponta chanfrada acompanhando o desenho branco da placa. Confira se nenhum pino ficou de fora.</li>
       <li>Ligue a fonte. O LED de energia acende.</li>
       <li>Olhe o <strong>LED Assoc</strong>. Piscando, o XBee entrou em uma rede. Aceso direto, ele ainda procura.</li>
@@ -362,7 +382,7 @@ void loop() {
         ['A temperatura vem absurda', 'O jumper l e a referência do conversor. Se o <code>AV</code> mudou, a conta precisa mudar junto: com <code>AV=2</code>, use a tensão do <code>%V</code>. O TMP36 está no AD3; no AD2 está o LDR.'],
         ['A luz fica em 0 %, até com lanterna', 'Veja a contagem. Se estiver parada em 1023 em um XBee 3 com <code>AV=0</code>, a tensão do LDR passou de 1,25 V. Mude para <code>AV=2</code>. Aconteceu em uma placa real, e a leitura passou a responder. Se continuar parada, confira o jumper m.'],
         ['A pesquisa não acha o nó', 'Primeiro a antena, nos dois lados, e o encaixe do módulo. Siga o roteiro abaixo.'],
-        ['O XBee reinicia ou não liga', 'A chave do buzzer deve ficar em ubuzzer-off. Confira também o encaixe no soquete.'],
+        ['O XBee reinicia ou não liga', 'A chave deslizante está ligada? Com XBee ela deve ficar desligada (ubuzzer-off), porque o pino 5 é o reset. Confira também o encaixe no soquete.'],
         ['O WROOMBEE lê zero nos sensores', 'O Wi-Fi está ligado. Os quatro sensores usam o ADC2.'],
         ['O Arduino não grava', 'Retire J4 e J5.'],
         ['O buzzer só estala', 'Ele precisa de um tom. Use <code>tone()</code> perto de 4000 Hz.'],
@@ -422,12 +442,20 @@ void loop() {
     if (rol) c.querySelector('.rolagem').scrollLeft = x;
     if (at) { const n = c.querySelector(`[${at.name}="${at.value}"]`); if (n) n.focus({ preventScroll: true }); }
   }
+  function alinhar(suave) {           // o item escolhido fica na mesma altura do título da página
+    const t = el('bm'), m = t && t.querySelector('.bm-indice'), a = m && m.querySelector('[aria-current]'), h = t && t.querySelector('h1');
+    if (!a || !m.offsetHeight) return;
+    const meio = (x) => { const c = x.getBoundingClientRect(); return c.top + c.height / 2; }, linha = h.getBoundingClientRect().top + parseFloat(getComputedStyle(h).lineHeight) / 2;
+    m.scrollTo({ top: m.scrollTop + meio(a) - linha, behavior: suave && !matchMedia('(prefers-reduced-motion:reduce)').matches ? 'smooth' : 'auto' });
+  }
   function abrir(k) {
     E.cap = k; gravar('gm-beesp', k);
     const t = el('bm'); if (!t) return;
     const pag = t.closest('.pagina');
+    const antes = t.querySelector('.bm-indice').scrollTop;
     t.outerHTML = html();
     if (pag) pag.scrollTop = 0;
+    el('bm').querySelector('.bm-indice').scrollTop = antes; alinhar(true);
     el('bm').querySelector('h1').focus({ preventScroll: true });
   }
 
@@ -447,5 +475,5 @@ void loop() {
     else if (d.bmSens) { E.sens = t.checked ? [...E.sens, d.bmSens] : E.sens.filter((s) => s !== d.bmSens); redesenhar('montador'); }
   });
 
-  return { html, abrir, montar, capitulos: NOMES, linhas: LINHAS, sensores: SENSORES };
+  return { html, abrir, alinhar, montar, capitulos: NOMES, linhas: LINHAS, sensores: SENSORES };
 })();

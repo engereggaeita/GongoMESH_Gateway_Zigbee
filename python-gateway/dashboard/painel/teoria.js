@@ -19,20 +19,20 @@ window.TeoriaZigbee = (function () {
   const na = (url) => ` Disponível em: <span class="tz-url">${url}</span>. Acesso em: 22 dez. 2026.`;
   const REFS = {
     faludi: { a: 'Faludi', ano: '2011', r: 'FALUDI, Robert. <strong>Building wireless sensor networks</strong>. Sebastopol: O\'Reilly, {ANO}.', n: 'Livro de referência mundial sobre redes de sensores com XBee. Usa a Série 2.' },
-    rogercom: { a: 'Rogercom', ano: '[2010?]', r: 'ROGERCOM. <strong>[Apostila sobre ZigBee e os módulos XBee e XBee-Pro]</strong>. [<em>S. l.</em>]: Rogercom, {ANO}.', n: 'Referência em português na época da Série 1 e da Série 2.' },
+    rogercom: { a: 'Rogercom', ano: '[ca. 2010]', r: 'ROGERCOM. <strong>[Apostila sobre ZigBee e os módulos XBee e XBee-Pro]</strong>. [<em>S. l.</em>]: Rogercom, {ANO}.', n: 'Referência em português na época da Série 1 e da Série 2.' },
     titus: { a: 'Titus', ano: '2012', r: 'TITUS, Jonathan A. <strong>The hands-on XBee lab manual</strong>: experiments that teach you XBee wireless communications. Waltham: Newnes, {ANO}.', n: 'Manual de laboratório com 22 experimentos. Usa a Série 1 (802.15.4).' },
-    mascara: { a: DIGI, ano: '[201-?]', r: 'DIGI INTERNATIONAL. <strong>[Leitura de entradas digitais e analógicas no XBee]</strong>. [<em>S. l.</em>]: Digi International, {ANO}. Base de conhecimento, artigo 3522.', n: 'Material das máscaras de bits (<em>bitfield</em>).' },
+    mascara: { a: DIGI, ano: '[201-]', r: 'DIGI INTERNATIONAL. <strong>[Leitura de entradas digitais e analógicas no XBee]</strong>. [<em>S. l.</em>]: Digi International, {ANO}. Base de conhecimento, artigo 3522.', n: 'Material das máscaras de bits (<em>bitfield</em>).' },
     zb3: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Digi XBee 3 Zigbee RF module</strong>: user guide. Rev. F. [<em>S. l.</em>]: Digi International, set. {ANO}. Documento 90001539.', n: 'Manual do firmware Zigbee do XBee 3.' },
     hw3: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Digi XBee 3 RF module</strong>: hardware reference manual. Rev. M. [<em>S. l.</em>]: Digi International, maio {ANO}. Documento 90001543.', n: 'Pinos, tensões, consumo e antenas do XBee 3.' },
     mpy: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Digi MicroPython programming guide</strong>. Rev. R. [<em>S. l.</em>]: Digi International, nov. {ANO}. Documento 90002219.', n: 'Programação em MicroPython dentro do módulo.' },
     m802: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Digi XBee 3 802.15.4 RF module</strong>: user guide. Rev. E. [<em>S. l.</em>]: Digi International, set. {ANO}. Documento 90002273.', n: 'Manual do firmware 802.15.4 do XBee 3.' },
     dm: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Digi XBee 3 DigiMesh 2.4 RF module</strong>: user guide. Rev. D. [<em>S. l.</em>]: Digi International, set. {ANO}. Documento 90002277.', n: 'Manual do firmware DigiMesh do XBee 3.' },
     s1: { a: DIGI, ano: '2009', r: 'DIGI INTERNATIONAL. <strong>XBee/XBee-PRO RF modules</strong>: 802.15.4, v1.xEx. Minnetonka: Digi International, set. {ANO}.', n: 'Manual da Série 1.' },
-    edge: { a: DIGI, ano: '[202-?]', r: 'DIGI INTERNATIONAL. <strong>MicroPython examples for edge computing part 3</strong>: bandwidth management. [<em>S. l.</em>]: Digi International, {ANO}.' + na('https://www.digi.com/resources/examples-guides/micropython-examples-for-edge-computing-part-3'), n: 'Como o nó decide o que vale a pena transmitir.' },
+    edge: { a: DIGI, ano: '[202-]', r: 'DIGI INTERNATIONAL. <strong>MicroPython examples for edge computing part 3</strong>: bandwidth management. [<em>S. l.</em>]: Digi International, {ANO}.' + na('https://www.digi.com/resources/examples-guides/micropython-examples-for-edge-computing-part-3'), n: 'Como o nó decide o que vale a pena transmitir.' },
     blog: { a: DIGI, ano: '2019', r: 'DIGI INTERNATIONAL. <strong>Employing wireless edge intelligence with Digi XBee MicroPython</strong>. [<em>S. l.</em>]: Digi International, 19 abr. {ANO}.' + na('https://www.digi.com/blog/post/employing-wireless-edge-intelligence-with-digi-xbe'), n: 'Inteligência de borda dentro do módulo.' },
     migra: { a: DIGI, ano: '2017', r: 'DIGI INTERNATIONAL. <strong>Digi XBee3 Zigbee migration guide</strong>. Rev. A. [<em>S. l.</em>]: Digi International, nov. {ANO}. Documento 90002259.' + na('https://lv.mouser.com/pdfDocs/DigiXBee3MigrationGuide.pdf'), n: 'O que muda do S2C para o XBee 3.' },
     univasf: { a: 'Soares; Silva', em: 'Soares e Silva', ano: '2012', r: 'SOARES, Sérgio Aurélio Ferreira; SILVA, Bruno Sampaio Pinho da. <strong>Minicurso</strong>: introdução ao XBee. [<em>S. l.</em>]: Universidade Federal do Vale do São Francisco, ago. {ANO}.', n: 'Curso em português, com exemplos em Java.' },
-    albacore: { a: 'Albacore', ano: '[2009?]', r: 'ALBACORE. <strong>Treinamento ZigBee</strong>: trabalhando com APIs. Rev. 01. [<em>S. l.</em>]: Albacore, {ANO}.', n: 'Frames de API explicados byte a byte, em português.' },
+    albacore: { a: 'Albacore', ano: '[ca. 2009]', r: 'ALBACORE. <strong>Treinamento ZigBee</strong>: trabalhando com APIs. Rev. 01. [<em>S. l.</em>]: Albacore, {ANO}.', n: 'Frames de API explicados byte a byte, em português.' },
     foster: { a: 'Foster', ano: '2011', r: 'FOSTER, John. <strong>XBee cookbook</strong>. Issue 1.4. [<em>S. l.: s. n.</em>], abr. {ANO}.', n: 'Receitas para a Série 1 com firmware 802.15.4.' },
     kurniawan: { a: 'Kurniawan', ano: '2017', r: 'KURNIAWAN, Agus. <strong>XBee ZigBee development workshop</strong>. [<em>S. l.: s. n.</em>], {ANO}.', n: 'Oficina com XCTU, Python e Arduino.' },
     rnd: { a: 'RnDWarehouse', ano: '2010', r: 'RNDWAREHOUSE. <strong>How to configure and control remote XBee RF modules</strong>. Rev. 041710. [<em>S. l.</em>]: RnDWarehouse, {ANO}.', n: 'Controle remoto de pinos e PWM pela API, na Série 1.' },
@@ -40,7 +40,9 @@ window.TeoriaZigbee = (function () {
     z4: { a: CSA, ano: '2025', r: 'CONNECTIVITY STANDARDS ALLIANCE. <strong>The Connectivity Standards Alliance announces Zigbee 4.0 and Suzi</strong>. Davis, 18 nov. {ANO}.' + na('https://csa-iot.org/newsroom/the-connectivity-standards-alliance-announces-zigbee-4-0-and-suzi-empowering-the-next-generation-of-secure-interoperable-iot-devices/'), n: 'Anúncio do Zigbee 4.0 e do Suzi.' },
     suzi: { a: CSA, ano: '2026', r: 'CONNECTIVITY STANDARDS ALLIANCE. <strong>Suzi product certification is now open</strong>. [<em>S. l.</em>], 2 set. {ANO}.' + na('https://csa-iot.org/newsroom/suzi-product-certification-is-now-open/'), n: 'Início da certificação do Zigbee abaixo de 1 GHz.' },
     fast: { a: CSA, ano: '2026', r: 'CONNECTIVITY STANDARDS ALLIANCE. <strong>Zigbee Fast Track recertification program</strong>. [<em>S. l.</em>], nov. {ANO}.' + na('https://csa-iot.org/wp-content/uploads/2026/11/Zigbee-Fast-Track-One-Pager.pdf'), n: 'Prazos da certificação.' },
-    beesp: { a: 'BEESP-MF', ano: '[2019?]', r: 'BEESP-MF IoT: pinout e brochura. V. 1.2. [<em>S. l.: s. n.</em>], {ANO}.', n: 'Pinagem da placa de sensores usada com este gateway.' },
+    ieee: { a: 'Institute of Electrical and Electronics Engineers', ano: '2006', r: 'INSTITUTE OF ELECTRICAL AND ELECTRONICS ENGINEERS. <strong>IEEE Std 802.15.4-2006</strong>: wireless medium access control (MAC) and physical layer (PHY) specifications for low-rate wireless personal area networks (WPANs). New York: IEEE, {ANO}.' + na('https://people.ece.ubc.ca/~edc/7860/data/802.15.4-2006.pdf'), n: 'A norma do rádio usado pelo Zigbee.' },
+    anatel: { a: 'Agência Nacional de Telecomunicações', ano: '2017', r: 'AGÊNCIA NACIONAL DE TELECOMUNICAÇÕES (Brasil). <strong>Ato nº 14.448, de 4 de dezembro de {ANO}</strong>. Aprova os requisitos técnicos para a avaliação da conformidade de equipamentos de radiocomunicação de radiação restrita. Brasília, DF: Anatel, 2017.' + na('https://www.thethingsnetwork.org/forum/forum/uploads/default/original/2X/e/e75d7b1471333df4ddc7f8d4eff114e5a126b59c.pdf'), n: 'Faixas livres e limites de potência no Brasil. Confira no site da Anatel se houve alteração.' },
+    beesp: { a: 'BEESP-MF', ano: '[ca. 2019]', r: 'BEESP-MF IoT: pinout e brochura. V. 1.2. [<em>S. l.: s. n.</em>], {ANO}.', n: 'Pinagem da placa de sensores usada com este gateway.' },
     ashton: { a: 'Ashton', ano: '2009', r: 'ASHTON, Kevin. That \'Internet of Things\' thing. <strong>RFID Journal</strong>, [<em>s. l.</em>], 22 jun. {ANO}.' + na('https://www.rfidjournal.com/that-internet-of-things-thing'), n: 'Artigo do criador do termo Internet das Coisas.' },
     brasil: { a: 'Brasil', ano: '2019', r: 'BRASIL. <strong>Decreto nº 9.854, de 25 de junho de {ANO}</strong>. Institui o Plano Nacional de Internet das Coisas [...]. Brasília, DF: Presidência da República, 2019.' + na('https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/decreto/d9854.htm'), n: 'Definição legal de Internet das Coisas no Brasil.' },
     itu: { a: 'International Telecommunication Union', ano: '2012', r: 'INTERNATIONAL TELECOMMUNICATION UNION. <strong>Recommendation ITU-T Y.4000/Y.2060</strong>: overview of the Internet of things. Geneva: ITU, jun. {ANO}.' + na('https://www.itu.int/ITU-T/recommendations/rec.aspx?rec=y.2060'), n: 'Recomendação internacional que descreve a Internet das Coisas.' },
@@ -318,7 +320,7 @@ window.TeoriaZigbee = (function () {
   const opVref = () => [[1200, 'Série 2: 1,2 V'], [1250, 'XBee 3, AV=0: 1,25 V'], [2500, 'XBee 3, AV=1: 2,5 V'], ['vdd', 'XBee 3, AV=2: alimentação']].map(([v, n]) => `<option value="${v}" ${v === (E.av2 ? 'vdd' : E.vref) ? 'selected' : ''}>${n}</option>`).join('');
   const RESUMO = {
     inicio: 'O que é o padrão, o que é o módulo e por que não são a mesma coisa.', camadas: 'Quem cuida do rádio, do caminho e do conteúdo.', papeis: 'Coordenador, roteador e nó final, com um exercício de desligar roteadores.',
-    enderecos: 'O endereço que nunca muda, o que muda e o nome da rede.', canais: 'Como ficar longe do Wi-Fi e montar o comando SC.',
+    enderecos: 'O endereço que nunca muda, o que muda e o nome da rede.', freq: 'A faixa de 2,4 GHz, os 16 canais, a potência, o alcance e as regras no Brasil.', canais: 'Como ficar longe do Wi-Fi e montar o comando SC.',
     formacao: 'O coordenador cria a rede e os nós pedem para entrar. O que fazer quando não entram.', rotas: 'Como a mensagem acha o caminho, como saber se chegou e o que o sinal em dBm diz.', sono: 'Como a pilha dura anos e uma calculadora de SP e SN.', seguranca: 'As chaves da rede e uma receita para fechar a entrada.',
     modulos: 'As diferenças entre as gerações e o que conferir na troca.', modos: 'As duas formas de conversar pela serial, e por que o gateway usa API.',
     frame: 'Um frame da BEESP MF lido passo a passo e dois frames reais da bancada.', mascaras: 'Como saber quais sensores, botões e relés vieram no frame.', entradas: 'Configurar os pinos, receber leituras, o estado periódico e acionar saídas.',
@@ -395,6 +397,54 @@ window.TeoriaZigbee = (function () {
       <p>Na Série 1, com 802.15.4, a regra era outra: o PAN ID tinha só 16 bits, e o endereço curto era escrito à mão em <code>MY</code> ${C('s1')}. Exemplos antigos que mandam configurar <code>MY</code> não valem para Zigbee.</p>
       ${nota('<strong>Caso da nossa bancada.</strong> Um nó com quatro relés obedecia aos comandos, mas o estado dele nunca aparecia no gateway. O motivo: <code>DH</code> e <code>DL</code> guardavam o endereço de outro XBee, e as leituras iam para lá. Com <code>DH=0</code> e <code>DL=0</code>, passaram a chegar. Obedecer não prova que o destino está certo, porque a resposta de um comando sempre volta para quem perguntou. ' + ir('entradas', 'Ver o envio automático'))}
       ${pergunta('O endereço de 16 bits do meu nó mudou de um dia para o outro. É defeito?', 'Não. Ele saiu e entrou de novo na rede, por exemplo depois de faltar energia, e recebeu outro. O de 64 bits continua o mesmo.')}`],
+
+    freq: ['Fundamentos', 'Frequências de trabalho e operação', () => `
+      <p>Todo rádio trabalha em uma <strong>frequência</strong>, que é o número de vezes que a onda oscila por segundo. A unidade é o hertz. O XBee 3 opera de 2,4 a 2,4835 GHz ${C('hw3|p. 9')}. Em 2,4 GHz a onda oscila 2,4 bilhões de vezes por segundo.</p>
+      <p>Essa faixa é chamada de <strong>ISM</strong>, sigla em inglês para industrial, científica e médica. Ela pode ser usada sem licença, e por isso é dividida com Wi-Fi, Bluetooth e muitos outros aparelhos.</p>
+      <h2>As faixas do IEEE 802.15.4</h2>
+      <p>O Zigbee usa o rádio definido na norma IEEE 802.15.4. A norma prevê três faixas, e cada região do mundo usa as que a sua lei permite:</p>
+      ${tab('Faixas de frequência do IEEE 802.15.4', ['Faixa', 'Onde se usa', 'Canais', 'Taxa no ar'], [
+        ['868 a 868,6 MHz', 'Europa', '1 (canal 0)', '20 kb/s'], ['902 a 928 MHz', 'América do Norte e outros', '10 (canais 1 a 10)', '40 kb/s'], ['<b>2400 a 2483,5 MHz</b>', '<b>Mundo todo</b>', '<b>16 (canais 11 a 26)</b>', '<b>250 kb/s</b>']], T('rogercom'), T('ieee', 'p. iv e 17'))}
+      <p>A edição de 2006 da norma acrescentou canais e taxas às faixas abaixo de 1 GHz ${C('ieee|p. iv e 13')}. Todos os módulos XBee Zigbee tratados aqui, da Série 2 ao XBee 3, trabalham na última linha: <strong>2,4 GHz</strong>. É ela que permite usar o mesmo módulo em qualquer país.</p>
+      <h2>Os 16 canais, um por um</h2>
+      <p>A faixa de 2,4 GHz é dividida em 16 canais. O centro de um fica a 5 MHz do centro do próximo, e cada um ocupa cerca de 2 MHz, então sobra espaço entre vizinhos.</p>
+      ${fig('Os 16 canais do Zigbee em 2,4 GHz', `<svg viewBox="0 0 700 150" role="img" aria-label="Dezesseis canais, do 11 em 2405 megahertz ao 26 em 2480 megahertz, com 5 megahertz entre os centros">
+        <path class="ln" d="M20 104H690"/>${Array.from({ length: 16 }, (_, i) => { const x = 46 + i * 40.5; return `<path d="M${x - 15} 104C${x - 7} 104 ${x - 9} 44 ${x} 44S${x + 7} 104 ${x + 15} 104Z" fill="var(--marca)" fill-opacity="${i === 15 ? '.35' : '.8'}"/><text class="c" x="${x}" y="122">${11 + i}</text><text class="c m" style="font-size:10px" x="${x}" y="138">${2405 + 5 * i}</text>`; }).join('')}
+        <path class="ln" d="M46 34V26H86.5V34"/><text class="c m" x="66" y="18">5 MHz</text><text class="m" x="690" y="30" style="text-anchor:end">26: menos potência</text></svg>`, T('zb3', 'p. 77'), T('ieee'))}
+      <p>Para achar a frequência de um canal, use a conta <strong>2405 + 5 × (canal − 11)</strong>, em MHz ${C('foster')}. O canal 20, por exemplo, fica em 2405 + 5 × 9 = 2450 MHz.</p>
+      ${tab('Canais, comando CH e frequência central', ['Canal', 'CH', 'Frequência', 'Canal', 'CH', 'Frequência'], Array.from({ length: 8 }, (_, i) => [0, 8].flatMap((d) => [`<b>${11 + i + d}</b>`, `<code>${hex(11 + i + d)}</code>`, `${num(2405 + 5 * (i + d))} MHz`])), T('zb3', 'p. 77'), T('foster'))}
+      <p>O rádio não fica trocando de canal. A rede inteira trabalha em um canal fixo, escolhido quando o coordenador a cria ${C('zb3|p. 77 e 80')}. Se houver interferência forte, é preciso mudar o canal da rede. ${ir('canais', 'Ver como escolher o canal')}</p>
+      <h2>Como os bits viram onda</h2>
+      <ul><li><strong>Modulação:</strong> O-QPSK. O rádio representa os bits mudando a fase da onda ${C('univasf|p. 12', 'ieee|p. iv')}.</li>
+      <li><strong>Espalhamento:</strong> DSSS, ou sequência direta. Cada grupo de 4 bits é enviado como uma sequência de 32 pedacinhos, chamados <em>chips</em> ${C('ieee|seção 6.5')}. Se uma interferência estraga alguns, o receptor ainda reconhece a sequência.</li>
+      <li><strong>Taxa no ar:</strong> 250 mil bits por segundo ${C('hw3|p. 13')}. A taxa útil é bem menor, porque há endereços, confirmações, espera pelo canal livre e repetição a cada salto.</li>
+      <li><strong>Ouvir antes de falar:</strong> o rádio mede o canal e só transmite se ele estiver livre. A técnica se chama CSMA-CA ${C('ieee', 'univasf|p. 9')}.</li></ul>
+      <h2>Dados de operação dos módulos</h2>
+      ${tab('Condições de operação, conforme os manuais', ['', 'Série 1', 'Série 1 PRO', 'XBee 3', 'XBee 3 PRO'], [
+        ['Faixa', '2,4 GHz', '2,4 GHz', '2,4 GHz', '2,4 GHz'], ['Canais', '16', '12', '16', '16'],
+        ['Potência máxima', '1 mW (0 dBm)', '63 mW (18 dBm)', '6,3 mW (8 dBm)', '79 mW (19 dBm)'], ['Sensibilidade', '−92 dBm', '−100 dBm', '−103 dBm', '−103 dBm'],
+        ['Alcance interno', 'até 30 m', 'até 90 m', 'até 60 m', 'até 90 m'], ['Alcance com visada', 'até 90 m', 'até 1600 m', 'até 1200 m', 'até 3200 m'],
+        ['Corrente ao transmitir', '45 mA', '250 mA', '40 mA', '135 mA'], ['Corrente ao receber', '50 mA', '55 mA', '17 mA', '17 mA'],
+        ['Alimentação', '2,8 a 3,4 V', '2,8 a 3,4 V', '2,1 a 3,6 V', '2,1 a 3,6 V'], ['Temperatura', '−40 a 85 °C', '−40 a 85 °C', '−40 a 85 °C', '−40 a 85 °C']], T('s1', 'p. 5'), T('hw3', 'p. 9 e 13'))}
+      <p><strong>Sensibilidade</strong> é o sinal mais fraco que o módulo consegue entender. Quanto mais negativo, melhor. O alcance do manual foi estimado em campo aberto, com pouca interferência ${C('hw3|p. 13')}. Com paredes, árvores e máquinas ele cai muito.</p>
+      <h2>A potência pode ser ajustada: comando PL</h2>
+      ${tab('Níveis do comando PL no XBee 3', ['PL', 'XBee 3', 'XBee 3 PRO'], [['<code>0</code>', '−5 dBm', '−5 dBm'], ['<code>1</code>', '−1 dBm', '+3 dBm'], ['<code>2</code>', '+2 dBm', '+8 dBm'], ['<code>3</code>', '+5 dBm', '+15 dBm'], ['<code>4</code>', '+8 dBm', '+19 dBm']], T('zb3', 'p. 195'))}
+      <p>Na bancada, com os nós lado a lado, um valor baixo é suficiente. Em campo, comece em 4. No canal 26 a potência fica limitada a 8 dBm, qualquer que seja o <code>PL</code> ${C('zb3|p. 195')}.</p>
+      <h2>Quanto sinal sobra com a distância</h2>
+      <p>Mesmo sem obstáculos, a onda enfraquece. Em espaço livre, a perda em dB é 32,4 + 20 × log(distância em km) + 20 × log(frequência em MHz). Veja a conta para 2450 MHz, com um XBee 3 comum transmitindo a 8 dBm e antenas sem ganho:</p>
+      ${tab('Sinal recebido em espaço livre, a 2450 MHz', ['Distância', 'Perda', 'Sinal que chega', 'Folga até −103 dBm'], [10, 100, 300, 1200].map((m) => { const p = 32.44 + 20 * Math.log10(m / 1000) + 20 * Math.log10(2450); return [`${num(m)} m`, `${num(p, 1)} dB`, `${num(8 - p, 1).replace('-', '−')} dBm`, `${num(111 - p, 1)} dB`]; }), T('hw3', 'p. 13'))}
+      <p>Cada vez que a distância dobra, o sinal cai 6 dB. Paredes e pessoas tiram mais. Por isso se deixa uma folga de pelo menos 10 a 20 dB no projeto, e quando ela acaba se coloca um roteador no caminho. ${ir('rotas', 'Ver o sinal em dBm')}</p>
+      <h2>Frequência e antena</h2>
+      <p>O comprimento da onda é a velocidade da luz dividida pela frequência. Em 2450 MHz são 300 ÷ 2450 = 0,122 m, ou <strong>12,2 cm</strong>. A antena de fio dos módulos tem perto de um quarto disso, cerca de 3 cm. É por isso que uma antena feita para 900 MHz não serve em 2,4 GHz, e que um módulo sem antena quase não fala nem escuta.</p>
+      <ul><li><strong>Metal</strong> reflete e bloqueia. Não feche o módulo em caixa metálica com a antena dentro.</li><li><strong>Água</strong> absorve bem em 2,4 GHz. Tanques, plantas e pessoas contam como obstáculo.</li><li><strong>Forno de micro-ondas e Wi-Fi</strong> usam a mesma faixa. Afaste o coordenador deles.</li></ul>
+      <h2>No Brasil</h2>
+      <p>O uso é livre de licença, mas o equipamento precisa seguir as regras de radiação restrita da Anatel. Elas incluem as faixas de 902 a 907,5 MHz, de 915 a 928 MHz e de 2400 a 2483,5 MHz, com limite de 1 W na saída para sistemas de sequência direta ${C('anatel|itens 10.1 e 10.3.2')}. O XBee 3 fica bem abaixo disso.</p>
+      <p>O módulo XBee 3 é homologado pela Anatel. O produto que leva o módulo dentro também está sujeito a ensaio ${C('hw3|p. 54 e 55')}. E, por ser faixa livre, não há proteção: o equipamento tem de aceitar a interferência dos outros e não pode atrapalhar serviços autorizados ${C('hw3|p. 55')}.</p>
+      <h2>2,4 GHz ou abaixo de 1 GHz?</h2>
+      ${tab('Comparação entre as duas faixas', ['', '2,4 GHz', 'Abaixo de 1 GHz'], [['Alcance e paredes', 'Menor', 'Maior, a onda contorna melhor os obstáculos'], ['Taxa', '250 kb/s', 'Menor nos rádios de 2006: 20 e 40 kb/s'], ['Canais', '16', 'Poucos'], ['Antena', 'Pequena, cerca de 3 cm', 'Maior, cerca de 8 cm'], ['Vale no mundo todo', 'Sim', 'Não, muda com o país']], T('ieee'), T('rogercom'))}
+      ${nota('<strong>As duas faixas não se falam.</strong> Um módulo de 900 MHz não conversa com um de 2,4 GHz, mesmo com a mesma configuração. ' + ir('evolucao', 'Ver o Zigbee abaixo de 1 GHz'))}
+      ${pergunta('O comando CH do meu nó respondeu 14. Em que frequência ele trabalha?', '14 está em hexadecimal: 1 × 16 + 4 = 20. O canal 20 fica em 2405 + 5 × 9 = 2450 MHz.')}
+      ${pergunta('Troquei o XBee comum por um PRO só no gateway. O alcance dobra?', 'Só na ida. O PRO fala mais alto, mas o nó comum continua respondendo com 8 dBm. Como os dois ouvem até −103 dBm, a volta limita o enlace. Para ganhar nos dois sentidos, troque também o nó ou use um roteador.')}`],
 
     canais: ['Fundamentos', 'Canais e Wi-Fi', () => `
       <p>Em 2,4 GHz há 16 canais, numerados de 11 a 26. A rede inteira usa um só, escolhido pelo coordenador depois de medir a energia de cada canal permitido ${C('zb3|p. 77 e 80')}.</p>
@@ -1024,7 +1074,7 @@ cliente.loop_stop()`)}
     ].map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>`],
 
     refs: ['Consulta', 'Referências', () => `
-      <p>As citações deste curso seguem o sistema autor-data da ABNT NBR 10520:2023, e a lista abaixo segue a NBR 6023, em ordem alfabética. Clique em uma citação no texto para chegar à obra. As letras em 2019a, 2019b e seguintes separam obras do mesmo autor e ano. Datas entre colchetes são estimadas, porque a obra não informa.</p>
+      <p>As citações deste curso seguem o sistema autor-data da ABNT NBR 10520:2023, e a lista abaixo segue a NBR 6023, em ordem alfabética. Clique em uma citação no texto para chegar à obra. As letras em 2019a, 2019b e seguintes separam obras do mesmo autor e ano. Datas entre colchetes são estimadas, porque a obra não informa. A abreviatura <em>ca.</em> quer dizer “cerca de”, e [201-] indica a década.</p>
       <ul class="tz-lista-ref">${ORDEM.map((k) => `<li id="tz-ref-${k}" class="${E.ref === k ? 'sel' : ''}"><div>${REFS[k].r.replace('{ANO}', REFS[k].data)}<small>${REFS[k].n}</small></div></li>`).join('')}</ul>
       <p style="margin-top:20px">O texto, as figuras e os exercícios são da SiriNEO Technologies. Onde duas fontes divergem, foi adotado o manual do XBee 3. Os números de página são os impressos em cada obra.</p>
       <p>Digi, XBee, XCTU e DigiMesh são marcas da Digi International. Zigbee e Matter são marcas da Connectivity Standards Alliance.</p>`],
@@ -1064,12 +1114,20 @@ cliente.loop_stop()`)}
     c.innerHTML = W[k]();
     if (at) { const n = c.querySelector(`${f.tagName.toLowerCase()}[${at.name}="${at.value}"]`); if (n) n.focus({ preventScroll: true }); }
   }
+  function alinhar(suave) {           // o item escolhido fica na mesma altura do título da página
+    const t = el('tz'), m = t && t.querySelector('.tz-indice'), a = m && m.querySelector('[aria-current]'), h = t && t.querySelector('h1');
+    if (!a || !m.offsetHeight) return;
+    const meio = (x) => { const c = x.getBoundingClientRect(); return c.top + c.height / 2; }, linha = h.getBoundingClientRect().top + parseFloat(getComputedStyle(h).lineHeight) / 2;
+    m.scrollTo({ top: m.scrollTop + meio(a) - linha, behavior: suave && !matchMedia('(prefers-reduced-motion:reduce)').matches ? 'smooth' : 'auto' });
+  }
   function abrir(cap, ref) {
     E.cap = cap; E.ref = ref || ''; gravar('gm-teoria', cap);
     const t = el('tz'); if (!t) return;
     const pag = t.closest('.pagina');
+    const antes = t.querySelector('.tz-indice').scrollTop;
     t.outerHTML = html();
     if (pag) pag.scrollTop = 0;
+    el('tz').querySelector('.tz-indice').scrollTop = antes; alinhar(true);
     const alvo = ref ? el('tz-ref-' + ref) : null;
     if (alvo) alvo.scrollIntoView({ block: 'center' }); else el('tz').querySelector('h1').focus({ preventScroll: true });
   }
@@ -1118,5 +1176,5 @@ cliente.loop_stop()`)}
     }
   });
 
-  return { html, abrir, abrirFrame, capitulos: NOMES };
+  return { html, abrir, alinhar, abrirFrame, capitulos: NOMES };
 })();

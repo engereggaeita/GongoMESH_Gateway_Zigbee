@@ -110,3 +110,17 @@ a.tz-ref:hover{text-decoration:underline}
   body:has(#tz) .pagina{padding-top:12px}
   .tz-escolha{flex-direction:row;align-items:center;gap:12px;margin-bottom:12px;white-space:nowrap}.tz-escolha select{flex:1;min-width:0;width:auto}
 }
+/* Índice: o último item também sobe até a altura do título */
+.tz-indice{overscroll-behavior:contain}
+.tz-indice::after{content:"";display:block;height:calc(100dvh - 210px)}
+/* Títulos dos grupos com sombra em degradê, uma cor para cada fundo */
+.tz{--faixa1:#2e9e45;--faixa2:#2e7d3200}
+.dark-theme .tz{--faixa1:#02689c;--faixa2:#02689c00}
+.light-theme .tz{--faixa1:#f3cd5a;--faixa2:#f3cd5a22}
+.tz-indice .tz-parte{border-radius:8px;padding:8px 12px;font-size:14px;font-weight:600;color:var(--texto);background:linear-gradient(100deg,color-mix(in srgb,var(--faixa1) 62%,transparent),var(--faixa2) 92%);box-shadow:-2px 3px 9px -3px var(--faixa1)}
+/* Quadros com os dados no centro das colunas */
+.tz-texto th,.tz-texto td{text-align:center;vertical-align:middle}
+.tz-indice .tz-parte small{color:var(--texto2)}
+.tz-indice .tz-parte:hover{background:linear-gradient(100deg,color-mix(in srgb,var(--faixa1) 80%,transparent),var(--faixa2) 95%)}
+.tz-indice .tz-parte[aria-current]{color:var(--ouro);outline:2px solid var(--ouro);outline-offset:-2px}
+@media(min-width:900px){.tz-texto{padding-top:10px}}
