@@ -596,6 +596,40 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(self.emit("remote_at_command_req", {"command": "D4"})["ok"])
 
 
+class CoresTests(unittest.TestCase):
+    def setUp(self):
+        antes = C.DATA_DIR
+        self.addCleanup(setattr, C, "DATA_DIR", antes)
+        C.DATA_DIR = tempfile.mkdtemp()
+
+    def test_cor_fixa_por_dispositivo_e_sem_repetir(self):
+        from gongomesh.dashboard import Cores
+        cores = Cores()
+        nos = [f"0013a200400000{i:02x}" for i in range(len(Cores.PALETA))]
+        dadas = [cores.de(n) for n in nos]
+        self.assertEqual(sorted(dadas), sorted(Cores.PALETA))                     # nenhuma repete enquanto há cor livre
+        self.assertEqual([cores.de(n) for n in nos], dadas)
+        self.assertEqual([Cores().de(n) for n in nos], dadas)                     # e sobrevive a um reinício
+        self.assertIn(cores.de("0013a20040999999"), Cores.PALETA)
+
+    def test_arquivo_estragado_nao_derruba(self):
+        from gongomesh.dashboard import Cores
+        for ruim in ("{", "[]", '{"a": 99, "b": "x"}'):
+            with open(os.path.join(C.DATA_DIR, "cores.json"), "w") as f:
+                f.write(ruim)
+            with self.subTest(ruim):
+                self.assertIn(Cores().de("a"), Cores.PALETA)
+
+    def test_origem_do_frame(self):
+        from gongomesh.dashboard import COORDENADOR, origem
+        ler = lambda h: origem(xb.FrameReader().feed(xb.build_frame(bytes.fromhex(h)))[0])
+        no = "0013a20040581a1e"
+        self.assertEqual(ler("92" + no + "9da301010c90000c90"), no)
+        self.assertEqual(ler("9701" + no + "9da3443400"), no)
+        self.assertEqual(ler("97010000000000000000" + "0000443400"), COORDENADOR)
+        self.assertEqual(ler("88014e4900"), COORDENADOR)
+
+
 class RemoteAtFrameTests(unittest.TestCase):
     def test_frame_layout_and_checksum(self):
         f = xb.remote_at_command("0013A20040581A1E", "D4", b"\x05", frame_id=7)

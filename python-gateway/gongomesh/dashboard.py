@@ -5,14 +5,18 @@ updateSamples, updateAnalogSamples) são entregues por Server-Sent Events (/even
 do navegador (conectar, atCommand, remote_at_command_req) chegam por POST (/socket/emit).
 Um pequeno shim (assets/js/gm-socket.js) devolve ao Dashboard a API `io.connect()/on()/emit()`.
 """
+import json
 import logging
+import os
 import queue
+import random
 import threading
 import time
 from typing import Callable, Dict, Optional
 
 from . import beesp
 from . import comandos_at
+from . import config as C
 from . import xbee_api as xb
 
 log = logging.getLogger("gongomesh.dashboard")
@@ -97,6 +101,54 @@ def sample_frame(name: str, ieee: str, nwk: int, digital: dict, analog: dict, se
             "digitalPorts": dict(digital), "analogPorts": ports, "sensorValues": sv}
 
 
+COORDENADOR = "coordenador"
+
+
+def origem(fr: xb.Frame) -> str:
+    """Endereço de quem mandou o frame. O que não traz endereço é do próprio coordenador."""
+    i = {xb.IO_SAMPLE: 0, xb.RECEIVE_PACKET: 0, xb.NODE_IDENT: 0, xb.REMOTE_AT_RESPONSE: 1}.get(fr.type)
+    ieee = "" if i is None else fr.data[i:i + 8].hex()
+    return ieee if ieee.strip("0") else COORDENADOR
+
+
+class Cores:
+    """Uma cor por dispositivo, sorteada quando ele aparece e guardada: é a mesma em todo navegador e depois de reiniciar."""
+
+    # legíveis no fundo escuro do Terminal; fora o azul dos enviados e o verde das mensagens.
+    # As primeiras são bem diferentes entre si, por isso saem antes.
+    PALETA = ["#f5a742", "#ff6fc0", "#b69cff", "#fbe06d", "#2fe0c8", "#c8f04a",
+              "#ff8f6b", "#d9b38c", "#ffc4dc", "#a9ece6", "#e08bff", "#b8c4d0", "#f0f0f0"]
+    PRIMEIRAS = 6
+
+    def __init__(self):
+        self._arquivo = os.path.join(C.DATA_DIR, "cores.json")
+        self._lock = threading.Lock()
+        self._n: Dict[str, int] = {}
+        try:
+            with open(self._arquivo, encoding="utf-8") as f:
+                self._n = {k: v for k, v in json.load(f).items() if isinstance(v, int) and 0 <= v < len(self.PALETA)}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError) as e:
+            log.warning("cores.json não pôde ser lido (%s): as cores serão sorteadas de novo", e)
+
+    def de(self, ieee: str) -> str:
+        with self._lock:
+            if ieee not in self._n:
+                usos = [list(self._n.values()).count(i) for i in range(len(self.PALETA))]
+                livres = [i for i, u in enumerate(usos) if u == min(usos)]
+                self._n[ieee] = random.choice([i for i in livres if i < self.PRIMEIRAS] or livres)
+                try:
+                    C._atomic_write(self._arquivo, self._n)
+                except OSError as e:
+                    log.warning("cores.json não pôde ser gravado: %s", e)
+            return self.PALETA[self._n[ieee]]
+
+    def todas(self) -> Dict[str, str]:
+        with self._lock:
+            return {k: self.PALETA[i] for k, i in self._n.items()}
+
+
 class DashboardBridge:
     """Traduz comandos do navegador em ações no XBee e guarda o estado para repor ao reconectar."""
 
@@ -106,12 +158,14 @@ class DashboardBridge:
         self.nodes: Dict[str, dict] = {}      # ieee(lower) -> linha da tabela
         self.samples: Dict[str, dict] = {}    # ieee(lower) -> último frame de amostra
         self._nd_lock = threading.Lock()
+        self.cores = Cores()
         self.config = beesp.Configurador(gw)
         self.at = comandos_at.ComandosAT(gw, self.config)
 
     # ---------- do gateway para o navegador ----------
     def on_rx(self, fr: xb.Frame) -> None:
-        self.hub.emit("update", hex_log("rx", xb.build_frame(bytes([fr.type]) + fr.data)))
+        quem = origem(fr)
+        self.hub.emit("update", {**hex_log("rx", xb.build_frame(bytes([fr.type]) + fr.data)), "origem": quem, "cor": self.cores.de(quem)})
 
     def on_tx(self, raw: bytes) -> None:
         self.hub.emit("update", hex_log("tx", raw))
@@ -126,7 +180,8 @@ class DashboardBridge:
 
     def estado(self) -> dict:
         """Tudo que a tela precisa ao abrir; depois ela se atualiza por /events."""
-        return {"nos": list(self.nodes.values()), "amostras": self.samples, "configs": self.config.configs}
+        return {"nos": list(self.nodes.values()), "amostras": self.samples, "configs": self.config.configs,
+                "cores": self.cores.todas()}
 
     # ---------- do navegador para o gateway ----------
     def handle(self, event: str, data: Optional[dict]) -> dict:

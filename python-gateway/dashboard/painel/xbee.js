@@ -357,12 +357,72 @@ window.telasXBee = function (G) {
     0x25: 'rota não encontrada', 0x26: 'nenhum vizinho repetiu a mensagem', 0x2c: 'sem memória livre', 0x32: 'sem memória livre', 0x74: 'dados grandes demais', 0x75: 'mensagem não retirada a tempo' };
   const quem = (h) => { const id = h.toLowerCase(); return id === '000000000000ffff' ? 'todos os nós' : id === '0000000000000000' ? 'o coordenador' : (S.nos[id] && S.nos[id].ni) || S.nomes[id] || h; };
   /** De qual dispositivo é o frame: quem mandou, ou para quem vai. Os comandos locais são do coordenador. */
+  function enderecoDe(p) { const em = { 0x10: 2, 0x17: 2, 0x97: 2, 0x90: 1, 0x92: 1, 0x95: 1 }[p[0]]; return em ? hexDe(p.slice(em, em + 8)) : ''; }
   function dono(h) {
-    const p = semEscape(h).slice(3, -1), t = p[0], coord = S.coordenador || 'Coordenador';
-    const em = { 0x10: 2, 0x17: 2, 0x97: 2, 0x90: 1, 0x92: 1, 0x95: 1 }[t];
-    if (em) { const q = quem(hexDe(p.slice(em, em + 8))); return q === 'o coordenador' ? coord : q === 'todos os nós' ? 'Todos os nós' : q; }
+    const p = semEscape(h).slice(3, -1), t = p[0], coord = S.coordenador || 'Coordenador', e64 = enderecoDe(p);
+    if (e64) { const q = quem(e64); return q === 'o coordenador' ? coord : q === 'todos os nós' ? 'Todos os nós' : q; }
     if (t === 0x8b) { const my = hexDe(p.slice(2, 4)).toLowerCase(), n = Object.values(S.nos).find((x) => x.my === my); return my === '0000' ? coord : n ? quem(n.endereco64.toUpperCase()) : my === 'fffd' ? 'Destino desconhecido' : 'Nó ' + my.toUpperCase(); }
     return coord;
+  }
+  /** Cor sorteada pelo gateway para o dispositivo do frame, como estilo da linha ou do nome. */
+  function corCss(h) {
+    const p = semEscape(h).slice(3, -1), my = p[0] === 0x8b && hexDe(p.slice(2, 4)).toLowerCase(), n = my && Object.values(S.nos).find((x) => x.my === my);
+    const e = n ? n.endereco64 : enderecoDe(p).toLowerCase(), c = S.cores[/[1-9a-f]/.test(e) ? e : 'coordenador'];
+    return c ? '--cor:' + c : '';
+  }
+  const corDe = (h) => `style="${esc(corCss(h))}"`;
+  // ---------- valores do frame, em etiquetas ----------
+  const etiqueta = (k, v, cls, dica) => `<span class="val ${cls || ''}" ${dica ? `title="${esc(dica)}"` : ''}>${esc(k)}${v === '' ? '' : ` <b>${esc(v)}</b>`}</span>`;
+  const bit = (k, v, dica, sinal) => etiqueta(k, (sinal || '') + v, v ? 'um' : 'zero', dica);
+  const pinoDe = (dio) => Object.entries(S.pinos).find(([, p]) => p.dio === dio);
+  function valoresPinos(bs, cfg) {
+    const a = amostras(bs); if (!a) return '';
+    const ordem = Object.entries(a.digitais).map(([dio, v]) => {
+      const [c, p] = pinoDe(dio) || [], modo = c && cfg && cfg.pinos[c] && cfg.pinos[c].modo;
+      if (modo === 'saida') return [p.rele, bit(p.rele, v, `Saída do pino ${p.pino} (${dio}): ${v ? 'ligada' : 'desligada'}`)];
+      if (modo === 'entrada') return [dio, bit('Entrada ' + dio, v, `Botão ${p.botao}: ${v ? 'solto' : 'apertado'}`)];
+      return [dio, bit(dio, v)];
+    });
+    if (cfg) ordem.sort(([x], [y]) => y.startsWith('HK') - x.startsWith('HK') || (x.startsWith('HK') ? x.localeCompare(y) : 0));
+    return ordem.map(([, h]) => h).join('') + Object.entries(a.analogicas).map(([k, v]) => etiqueta(k === 'tensao_mv' ? 'Alimentação' : k, v, 'ana', ((pinoDe(k) || [])[1] || {}).sensor)).join('');
+  }
+  const MODO_PINO = { 0: 'desligado', 1: 'função de fábrica', 3: 'entrada' };
+  function valorAt(cmd, v, cfg, sinal) {       // comando AT com valor: enviado (→) ou lido (=)
+    const n = v.length <= 4 ? v.reduce((x, y) => x * 256 + y, 0) : null, p = S.pinos[cmd], s = sinal + ' ', dio = p ? p.dio : { D8: 'DIO8', P2: 'DIO12' }[cmd];
+    if (cmd === 'M0' || cmd === 'M1') { const pct = Math.min(100, Math.round(n / 1023 * 100)); return `<span class="val pwm" title="Valor bruto de 0 a 1023">PWM${cmd[1]} ${sinal} <b>${pct}%</b><i><i style="width:${pct}%"></i></i><small>${n}</small></span>`; }
+    if (dio && (n === 4 || n === 5)) return bit((p && p.rele) || dio, n - 4, `Pino ${dio}`, s);
+    if (dio) return etiqueta(dio, s + (n === 2 ? (p && p.pwm ? 'PWM' : 'analógico') : MODO_PINO[n] || hexDe(v)));
+    if (cmd === 'DB') return etiqueta('Sinal', `${sinal} -${n} dBm`);
+    if (cmd === 'NI') return etiqueta('Nome', s + ascii(v).trim());
+    if (cmd === 'ND') { const no = vizinho(v); return no ? etiqueta('Achou', no.nome || no.endereco_64) : ''; }
+    return etiqueta(cmd, s + hexDe(v));
+  }
+  function nomeAt(cmd, cfg) {
+    const p = S.pinos[cmd];
+    if (cmd === 'M0' || cmd === 'M1') return 'PWM' + cmd[1];
+    return p ? (cfg && cfg.pinos[cmd] && cfg.pinos[cmd].modo === 'saida' && p.rele) || p.dio : { D8: 'DIO8', P2: 'DIO12', DB: 'Sinal', NI: 'Nome', IS: 'Pinos', ND: 'Pesquisa' }[cmd] || cmd;
+  }
+  const CURTO = (bs) => { const t = conteudo(bs); return t.length > 40 ? t.slice(0, 39) + '…' : t; };
+  /** O que o frame diz, em etiquetas para o lado direito da linha do Terminal. */
+  function valores(h) {
+    const p = semEscape(h).slice(3, -1), t = p[0], cfg = S.configs[enderecoDe(p).toLowerCase()];
+    if (t === 0x92) return valoresPinos(p.slice(12), cfg);
+    if (t === 0x90) return etiqueta('Dados', CURTO(p.slice(12)));
+    if (t === 0x10) return etiqueta('Dados', CURTO(p.slice(14)));
+    if (t === 0x8b) return etiqueta('Envio', ENTREGA[p[5]] || 'erro ' + hexDe([p[5]]), p[5] ? 'falha' : 'um');
+    if (t === 0x8a) return etiqueta('Aviso', MODEM[p[1]] || 'código ' + hexDe([p[1]]));
+    if (t === 0x95) return etiqueta('Entrou na rede', '');
+    const em = { 0x08: 2, 0x09: 2, 0x17: 13, 0x88: 2, 0x97: 12 }[t]; if (!em) return '';
+    const cmd = ascii(p.slice(em, em + 2)).toUpperCase(), nome = nomeAt(cmd, cfg);
+    if (t === 0x88 || t === 0x97) {
+      const st = p[em + 2], v = p.slice(em + 3);
+      if (st) return etiqueta(nome, STATUS_AT[st] || 'erro ' + st, 'falha');
+      if (!v.length) return etiqueta(nome, 'OK', 'um');
+      return cmd === 'IS' ? valoresPinos(v, cfg) : valorAt(cmd, v, cfg, '=');
+    }
+    const v = p.slice(em + 2), acao = { WR: 'gravar na memória', AC: 'aplicar', FR: 'reiniciar', NR: 'reiniciar a rede', RE: 'valores de fábrica' }[cmd];
+    if (v.length) return `<em>comando</em>${valorAt(cmd, v, cfg, '→')}`;
+    return acao ? `<em>comando</em>${etiqueta(acao, '')}` : `<em>ler</em>${etiqueta(nome, '')}`;
   }
   const conteudo = (bs) => (bs.length && [...bs].every((b) => b >= 0x20 && b < 0x7f) ? `"${ascii(bs)}"` : hexDe(bs));
   function semEscape(h) {                      // no modo API 2, o que sai pela serial vem com 7D no meio
@@ -427,7 +487,7 @@ window.telasXBee = function (G) {
     const a = abrir(f.hex); return a.frase + '\n' + a.campos.map(([, n, v]) => `${n}: ${hexDe(v)}`).join('\n');
   }
   function detalhe(f, ver) {
-    const nome = `<strong class="dono">${esc(dono(f.hex))}</strong>`;
+    const nome = `<strong class="dono" ${corDe(f.hex)}>${esc(dono(f.hex))}</strong>`;
     if (ver === 'hex') return `<pre>${nome}  ${esc(texto(f, ver))}</pre>`;
     if (ver !== 'partes') return `<pre>${esc(texto(f, ver))}</pre>`;
     const a = abrir(f.hex), j = comoJson(f), extra = j.pinos ? Object.entries({ ...j.pinos.digitais, ...j.pinos.analogicas }).map(([k, v]) => `<span><b>${k}</b> = ${v}</span>`).join('') : '';
@@ -443,8 +503,8 @@ window.telasXBee = function (G) {
   }
   const passa = (f) => !(F.semAmostras && f.dir === '2' && bytesDe(f.hex)[3] === 0x92);
   function itemFrame(f) {
-    const fmt = F.fmt[f.dir], nome = `<strong class="dono">${esc(dono(f.hex))}</strong>`;
-    if (fmt !== 'explicado') return `<div class="quadro"><time>${f.hora}</time><span>${nome} <span class="mono">${esc(comoTexto(f, fmt))}</span></span></div>`;
+    const fmt = F.fmt[f.dir], nome = `<strong class="dono" ${corDe(f.hex)}>${esc(dono(f.hex))}</strong>`;
+    if (fmt !== 'explicado') return `<div class="quadro"><time>${f.hora}</time><span ${f.dir === '2' ? corDe(f.hex) : ''}>${nome} <span class="mono">${esc(comoTexto(f, fmt))}</span></span></div>`;
     const a = abrir(f.hex);
     return `<div class="quadro"><time>${f.hora}</time><div><p>${nome} ${esc(a.frase)}</p><div class="fr-linha">${blocos(a.campos)}</div></div></div>`;
   }
@@ -608,7 +668,7 @@ window.telasXBee = function (G) {
 
   return {
     chegou, usb: { ver: vigiarUsb, ficha, botaoLer, ler: lerFicha, procurar: (porta) => usbPedir('testar', porta), item: (porta) => X.usb.find((p) => p.porta === porta) },
-    abrirNo, detalhe, texto, hexEspacado, dono,
+    abrirNo, detalhe, texto, hexEspacado, dono, enderecoDe: (h) => enderecoDe(semEscape(h).slice(3, -1)).toLowerCase(), corDe, corCss, valores,
     telas: {
       xbee: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaXBee, ouve: [], pronto: () => { mostrarUsb(); atualizar(); }, aoAbrir: async () => { vigiarUsb(); if (await catalogo()) { redesenhar(); lerSeFaltar(); } } },
       console: { nome: 'Console', grupo: 'Configuração', icone: 'f120', html: telaConsole, ouve: [], pronto: () => { conferir(); encher('1'); encher('2'); }, aoAbrir: async () => { if (!X.grupos && await catalogo() && G.tela() === 'console') G.desenhar(); } },
