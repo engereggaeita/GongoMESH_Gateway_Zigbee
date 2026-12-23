@@ -365,6 +365,7 @@ class XBeesUsb:
             if not self._espera(link):
                 raise ErroNo("o XBee parou de responder. Teste de novo")
             q = self._identifica(link)
+            self.gw.bridge.nomear(q["ieee"], q["nome"])
         except Exception:
             link.stop()
             raise

@@ -1,2 +1,2 @@
 """GongoMESH Zigbee Gateway (SiriNEO Things)."""
-__version__ = "2.13.0"
+__version__ = "2.14.1"

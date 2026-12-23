@@ -18,6 +18,7 @@ from . import comandos_at
 from . import config as C
 from . import provision
 from .acesso import COOKIE, Acesso
+from .nomes import CADASTRO
 
 LOGO = os.path.join(C.BASE, "logo.png")
 DASHBOARD_DIR = os.path.join(C.BASE, "dashboard")
@@ -81,6 +82,7 @@ def dados_admin(gw) -> dict:
             "config": {**{k: cfg[k] for k in (*CAMPOS, "comandos_ativo", "comandos_intervalo_s", "telemetria_v11")}, "token": mask(cfg["token"])},
             "dispositivos": [{"ieee": d["ieee"], "nome": d["nome"], "tipo": d["tipo"], "ativo": d["ativo"],
                               "leitura": gw.last_reading.get(d["ieee"], {})} for d in C.load_devices()],
+            "nomes": gw.bridge.nomes.todos(),
             "descobertos": list(gw.discovered.values()), "eventos": list(gw.events)[:40]}
 
 
@@ -130,6 +132,7 @@ def cadastrar(gw, d: dict) -> None:
     if ref:
         dev["vref_mv"] = ref
     C.save_devices(devs + [dev])
+    gw.bridge.nomear(ieee, dev["nome"], CADASTRO)
     gw.discovered.pop(ieee, None)
 
 
@@ -346,8 +349,8 @@ class Handler(BaseHTTPRequestHandler):
             devs = [{**d, "token": mask(d["token"])} for d in C.load_devices()]
             return self._send(200, json.dumps(devs, ensure_ascii=False), "application/json")
         if u.path == "/api/painel":
-            nomes = {d["ieee"].lower(): d["nome"] for d in C.load_devices()}
-            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "reles_samba": samba.RELES, "cadastrados": list(nomes), "nomes": nomes,
+            cadastrados = [d["ieee"].lower() for d in C.load_devices()]
+            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "reles_samba": samba.RELES, "cadastrados": cadastrados, "nomes": gw.bridge.nomes.todos(),
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
                                     "demo": gw.demo, "login": self.acesso.exigido(), "status": situacao(gw)})
         if u.path == "/api/at":

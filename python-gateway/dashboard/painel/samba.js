@@ -168,18 +168,18 @@ window.telaSamba = function (G) {
 
   // ---------- desenho ----------
   const CONTATO = `<svg viewBox="0 0 190 122" aria-hidden="true"><g stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"><path d="M10 45H50M140 45H180"/><circle cx="55" cy="45" r="5"/><circle cx="135" cy="45" r="5"/><path class="sb-braco" d="M60 45H130"/><path d="M95 54V84" stroke-width="1.5" stroke-dasharray="3 5"/><rect class="sb-bobina" x="70" y="88" width="50" height="24" rx="3"/><path d="M82 112L108 88" stroke-width="2"/><path d="M50 100H70M120 100H140"/></g><text x="10" y="70">COM</text><text x="180" y="70" text-anchor="end">NA</text></svg>`;
-  const DIZ = { ligado: 'Ligado, contato fechado', desligado: 'Desligado, contato aberto', outra: 'O pino não está como saída. Prepare de novo.', vago: 'Estado desconhecido. Leia os relés.' };
+  const DIZ = { ligado: 'Ligado', desligado: 'Desligado', outra: 'Prepare de novo', vago: 'Sem leitura' };
   function situacao(r) {
     const e = estado(), v = e.reles[r] || 'vago', w = M.espera[r];
     return { v, tecla: w === undefined ? v === 'ligado' : w, espera: w !== undefined, texto: w !== undefined ? 'Aguardando o nó…' : DIZ[v] };
   }
   const classe = (s) => `card sb-rele ${s.v} ${s.tecla ? 'tecla-i' : ''} ${s.espera ? 'espera' : ''}`;
   function cartao(r) {
-    const [pino, dio, at] = R[r], tem = r in estado().reles, topo = `<h2><span class="sb-num">R${r}</span></h2><div class="sub">Pino ${pino}, ${dio}${tem ? `, ${at}` : ''}</div>`;
-    if (!tem) return `<div class="card sb-rele sem"><div>${topo}</div><span class="sb-sw"><span class="sb-key"><span>O</span><span>I</span></span></span>${CONTATO}<p class="sb-st">${T.motivo(r, 's2')}</p></div>`;
+    const [pino, dio, at] = R[r], tem = r in estado().reles, topo = `<div class="sb-topo" title="Pino ${pino}, ${dio}${tem ? `, comando ${at}` : ''}"><span class="sb-num">R${r}</span><span class="sub">Pino ${pino}<span class="sb-dio">, ${dio}</span>${tem ? `, ${at}` : ''}</span></div>`;
+    if (!tem) return `<div class="card sb-rele sem" title="${T.motivo(r, 's2')}">${topo}<span class="sb-sw"><span class="sb-key"><span>O</span><span>I</span></span></span>${CONTATO}<p class="sb-st">Sem saída neste XBee</p></div>`;
     const s = situacao(r);
-    return `<div class="${classe(s)}" data-sb-cartao="${r}"><div>${topo}</div><button class="sb-sw" role="switch" aria-checked="${s.v === 'ligado'}" aria-label="Relé ${r}" data-sb-rele="${r}"><span class="sb-key"><span>O</span><span>I</span></span></button>${CONTATO}
-      <p class="sb-st" aria-live="polite">${s.texto}</p><input class="sb-nome" type="text" maxlength="40" data-sb-nome="${r}" value="${esc(placa().nomes[r] || '')}" placeholder="O que está ligado aqui" aria-label="Nome do relé ${r}"></div>`;
+    return `<div class="${classe(s)}" data-sb-cartao="${r}">${topo}<button class="sb-sw" role="switch" aria-checked="${s.v === 'ligado'}" aria-label="Relé ${r}" data-sb-rele="${r}"><span class="sb-key"><span>O</span><span>I</span></span></button>${CONTATO}
+      <p class="sb-st" aria-live="polite">${s.texto}</p><input class="sb-nome" type="text" maxlength="40" data-sb-nome="${r}" value="${esc(placa().nomes[r] || '')}" placeholder="Nome do relé" aria-label="Nome do relé ${r}"></div>`;
   }
   function pintar() {                  // muda só as classes, para o interruptor e o contato se moverem em vez de pular
     const g = $('sb-reles'); if (!g || !estado()) return;
@@ -195,11 +195,11 @@ window.telaSamba = function (G) {
     document.querySelectorAll('[data-sb-faz]').forEach((b) => { b.disabled = !!M.geral && !(M.geral === 'teste' && b.dataset.sbFaz === 'teste') || M.parar; });
     const t = document.querySelector('[data-sb-faz=teste]'); t.innerHTML = M.geral === 'teste' ? ic('f04d') + 'Parar o teste' : ic('f04b') + 'Testar um por um';
   }
-  function barra() {
-    const nos = Object.values(S.nos), cad = Object.keys(S.samba).filter((k) => !S.nos[k]).map((k) => ({ endereco64: k, ni: k.toUpperCase() }));
-    const ops = [...nos, ...cad].sort((a, b) => (b.endereco64 in S.samba) - (a.endereco64 in S.samba)).map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === M.no ? 'selected' : ''}>${esc(n.ni || n.endereco64.toUpperCase())}${n.endereco64 in S.samba ? '' : ' (não preparado)'}</option>`).join('');
-    return `<div class="barra"><label class="campo">Nó com a SAMBA BLACK<select data-sb-no>${M.no ? '' : '<option value="">Selecione o nó</option>'}${ops}</select></label>
-      ${estado() ? `<button class="btn" data-sb-faz="ler">${ic('f2f1')}Ler os relés</button><span class="info">${esc(estado().hardware)}, liga com nível ${placa().nivel}</span>` : ''}</div>`;
+  function barra(acoes = '') {
+    const nos = Object.values(S.nos), cad = [...new Set([...Object.keys(S.samba), S.fixos.reles])].filter((k) => k && !S.nos[k]).map((k) => ({ endereco64: k }));
+    const ops = [...nos, ...cad].sort((a, b) => (b.endereco64 in S.samba) - (a.endereco64 in S.samba)).map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === M.no ? 'selected' : ''}>${esc(nomeNo(n.endereco64))}${n.endereco64 in S.samba ? '' : ' (não preparado)'}</option>`).join('');
+    return `<div class="barra"><label class="campo">Nó com a SAMBA BLACK<select data-sb-no ${S.fixos.reles ? 'disabled' : ''}>${M.no ? '' : '<option value="">Selecione o nó</option>'}${ops}</select></label>
+      ${G.botaoFixar('reles', M.no)}${acoes}</div>`;
   }
   const preparo = () => `<div class="card sb-preparo"><h2>Preparar ${esc(nomeNo(M.no))} para a SAMBA BLACK</h2>
       <ol><li>Com a placa desligada, retire os jumpers <strong>XBEE-R</strong> e <strong>Rel-6</strong>. O XBEE-R liga o relé R14 ao RESET do XBee. <button class="btn pequeno" data-sb-ver="jumpers">Ver os jumpers</button></li>
@@ -210,7 +210,8 @@ window.telaSamba = function (G) {
       <p class="sub">Isto muda os pinos do XBee para saída, com tudo desligado, e grava. A configuração anterior desses pinos é substituída.</p></div>`;
   const vazio = (i, t, x, b) => `<div class="card vazio">${ic(i)}<h2>${t}</h2><p>${x}</p>${b || ''}</div>`;
   function html() {
-    if (!M.no || (!S.nos[M.no] && !placa())) M.no = Object.keys(S.samba)[0] || '';
+    if (S.fixos.reles) M.no = S.fixos.reles;
+    else if (!M.no || (!S.nos[M.no] && !placa())) M.no = Object.keys(S.samba)[0] || '';
     if (!M.no && !Object.keys(S.nos).length) return vazio('f1eb', 'Nenhum nó encontrado ainda', 'Pesquise a rede para o gateway localizar o XBee da SAMBA BLACK.', G.botaoPesquisar());
     if (!M.no) return barra() + vazio('f2db', 'Escolha um nó', 'Selecione acima o XBee que está na SAMBA BLACK.');
     if (!placa() || M.refazer) return barra() + preparo();
@@ -219,11 +220,16 @@ window.telaSamba = function (G) {
         : vazio('f2f1', 'Lendo os relés', 'Isso leva alguns segundos.'));
     }
     const u = Object.keys(estado().reles), faltam = TODOS.filter((r) => !u.includes(r)).map((r) => 'R' + r);
-    return `${barra()}<div class="barra"><button class="btn principal" data-sb-faz="tudo">${ic('f0e7')}Ligar todos</button><button class="btn" data-sb-faz="nada">${ic('f011')}Desligar todos</button><button class="btn" data-sb-faz="teste">${ic('f04b')}Testar um por um</button></div>
-      <div class="card sb-resumo"><b>${u.length} <small>de 16 canais</small></b><p>${esc(estado().hardware)} não aciona ${faltam.slice(0, -1).join(', ')} e ${faltam.slice(-1)}. Eles aparecem em cinza.</p><span class="selo" id="sb-quantos"></span></div>
-      <div class="grade sb-reles" id="sb-reles">${TODOS.map(cartao).join('')}</div>
-      <div class="barra sb-fim"><button class="btn pequeno" data-sb-faz="refazer">Preparar de novo</button><button class="btn pequeno" data-sb-faz="soltar">Não é mais SAMBA BLACK</button><button class="btn pequeno" data-sb-ver="jumpers">Ver os jumpers</button></div>`;
+    return `${barra(`<button class="btn principal" data-sb-faz="tudo">${ic('f0e7')}Ligar todos</button><button class="btn" data-sb-faz="nada">${ic('f011')}Desligar todos</button><button class="btn" data-sb-faz="teste">${ic('f04b')}Testar um por um</button>
+      <span class="info sb-conta"><span class="selo" id="sb-quantos"></span><span class="sb-canais">${u.length} de 16 canais</span></span>
+      <details class="sb-mais"><summary class="btn">Mais</summary><div class="card"><p>${esc(estado().hardware)}, liga com nível ${placa().nivel}. Usa ${u.length} dos 16 canais: não aciona ${faltam.slice(0, -1).join(', ')} e ${faltam.slice(-1)}.</p><button class="btn" data-sb-faz="ler">${ic('f2f1')}Ler os relés</button><button class="btn" data-sb-ver="jumpers">Ver os jumpers</button><button class="btn" data-sb-faz="refazer">Preparar de novo</button><button class="btn" data-sb-faz="soltar">Não é mais SAMBA BLACK</button></div></details>`)}
+      <div class="grade sb-reles" id="sb-reles">${TODOS.map(cartao).join('')}</div>`;
   }
+
+  // o menu "Mais" fecha ao clicar fora, ao escolher um item e com Esc
+  const fecharMais = (e) => { const d = document.querySelector('.sb-mais[open]'); if (d && !e.target.closest('.sb-mais summary, .sb-mais p')) d.open = false; };
+  document.addEventListener('click', fecharMais);
+  document.addEventListener('keydown', (e) => { const d = document.querySelector('.sb-mais[open]'); if (e.key === 'Escape' && d) { d.open = false; d.querySelector('summary').focus(); } });
 
   // ---------- ações ----------
   async function ler() {

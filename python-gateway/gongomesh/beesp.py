@@ -522,6 +522,16 @@ class Configurador:
         n = int.from_bytes(r.value, "big") if respondeu and r.ok else 0
         return {"respondeu": respondeu, "dbm": -n if n else None}          # 0 = nada recebido desde que ligou
 
+    def nome(self, ieee: str) -> Optional[bytes]:
+        """NI do nó, ou None se não deu para ler agora. Como o sinal, não espera na fila."""
+        if not self.gw.link.connected or not self._lock.acquire(blocking=False):
+            return None
+        try:
+            r = self.gw.link.remote_at_wait(ieee, "NI", timeout=self.timeout)
+        finally:
+            self._lock.release()
+        return r.value if r is not None and r.ok else None
+
     def amostrar(self, ieee: str) -> dict:
         """IS: pede uma leitura agora, sem esperar o intervalo."""
         lock = self._exclusivo()

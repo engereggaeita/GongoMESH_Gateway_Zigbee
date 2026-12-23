@@ -15,6 +15,7 @@ from . import xbee_api as xb
 from .comandos_nuvem import Comandos, Relogio
 from .dashboard import DashboardBridge, node_row, sample_frame
 from .link import XBeeLink
+from .nomes import limpar
 from .sirineo import Outbox
 from .usb import XBeesUsb
 
@@ -94,6 +95,7 @@ class Gateway:
             self._estabilizar(ieee, forcar=True)
         self.usb.parar()
         self.outbox.stop()
+        self.bridge.nomes.fechar()
 
     def reiniciar(self) -> None:
         """Reabre o programa inteiro. Espera um instante para a resposta chegar ao navegador."""
@@ -210,17 +212,23 @@ class Gateway:
         if fr.type == xb.IO_SAMPLE:
             s = xb.parse_io_sample(fr)
             if s:
+                self.bridge.ouviu(s.ieee, s.nwk)
                 self._publish_sample(s)
                 self._handle_values(s.ieee, sensors_raw=s.analog, digital=s.digital, nwk=s.nwk, ts_ms=chegou)
         elif fr.type == xb.RECEIVE_PACKET:
             p = xb.parse_receive_packet(fr)
             if p:
+                self.bridge.ouviu(p.ieee, p.nwk)
                 self._handle_values(p.ieee, text=p.data.decode(errors="ignore").strip(), nwk=p.nwk, ts_ms=chegou)
         elif fr.type == xb.NODE_IDENT:
             n = xb.parse_node_ident(fr)
             if n:
                 self._seen(n.ieee, n.name, n.nwk)
                 self.bridge.publish_node(node_row(n.ieee, n.nwk, n.name, n.parent, n.device_type))
+        elif fr.type == xb.REMOTE_AT_RESPONSE:
+            r = xb.parse_remote_at_response(fr)
+            if r and r.ok and r.command.upper() == "NI":
+                self.bridge.nomear(r.ieee, r.value.decode("ascii", "replace"))
         elif fr.type == xb.MODEM_STATUS and fr.data:
             self.event(f"Modem status: 0x{fr.data[0]:02X}")
 
@@ -233,8 +241,7 @@ class Gateway:
             sv["temperature"] = vals["temperature"]
         if "humidity" in vals:
             sv["relativeHumidity"] = vals["humidity"]
-        name = dev["nome"] if dev is not C.DEFAULT_DEVICE else ""
-        frame = sample_frame(name, s.ieee, s.nwk, s.digital, s.analog, sv)
+        frame = sample_frame(self.bridge.nomes.de(s.ieee), s.ieee, s.nwk, s.digital, s.analog, sv)
         ref = self.bridge.config.referencia(s.ieee) or (dev.get("vref_mv") if dev is not C.DEFAULT_DEVICE else None)
         frame["beesp"] = beesp.leituras(s.analog, ref or beesp.VREF_S2)
         frame["ts"] = int(time.time() * 1000)
@@ -243,7 +250,7 @@ class Gateway:
     def _seen(self, ieee: str, name: str = "", nwk: int = 0) -> None:
         if C.find_device(C.load_devices(), ieee) is None:
             with self._lock:
-                self.discovered[ieee] = {"ieee": ieee, "nome": name, "nwk": f"{nwk:04X}", "visto": time.strftime("%H:%M:%S")}
+                self.discovered[ieee] = {"ieee": ieee, "nome": limpar(name) or self.bridge.nomes.de(ieee), "nwk": f"{nwk:04X}", "visto": time.strftime("%H:%M:%S")}
 
     def _handle_values(self, ieee, sensors_raw=None, digital=None, text=None, nwk=0, ts_ms=None) -> None:
         dev = C.find_device(C.load_devices(), ieee)

@@ -4,6 +4,7 @@ Fontes: Digi XBee 3 Zigbee RF Module User Guide (nomes, faixas e padrões) e XBe
 "XBee Command Reference Tables", 2010 (valores dos módulos S2/S2B, em `s2`).
 Ficam de fora os comandos que não funcionam por frame API ou que exigem ferramenta própria: FS, FK, PY, %P, %F e senhas SRP.
 """
+import threading
 import time
 from typing import Dict, List, Optional
 
@@ -406,13 +407,14 @@ class ComandosAT:
                     self.gw.usb.ler_ficha(no)
                 except (ErroNo, ConnectionError):
                     pass                                   # a gravação já foi conferida; a ficha se atualiza na próxima leitura
+            if "NI" in lidos and "v" in lidos["NI"]:
+                self.gw.bridge.trocar_nome(no.split(":", 1)[1], bytes.fromhex(lidos["NI"]["v"]).decode("ascii", "replace"))
             return
         self.cfg.gravados(no, {c: bytes.fromhex(r["v"]) for c, r in lidos.items() if "v" in r})
-        row = self.gw.bridge.nodes.get(no)
-        if row and "NI" in cmds:
+        if "NI" in cmds:
             st, v = self._manda(no, "NI")
             if st == 0:
-                self.gw.bridge.publish_node({**row, "ni": v.decode("ascii", "replace").strip()})
+                self.gw.bridge.trocar_nome(no, v.decode("ascii", "replace"))
 
     def executar(self, no: str, cmd: str, param) -> dict:
         d = CATALOGO.get(cmd)
@@ -462,4 +464,8 @@ class ComandosAT:
             if bloqueado_local(cmd, p[4:] if p[0] != xb.REMOTE_AT_COMMAND else p[15:]):
                 raise ErroNo(MOTIVO_LOCAL.format(cmd))
         self.gw.link.enviar(p)
+        if p[0] == xb.REMOTE_AT_COMMAND and p[13:15].upper() == b"NI" and len(p) > 15:       # nome novo: confere no nó
+            t = threading.Timer(2.0, self.gw.bridge.perguntar_nome, (p[2:10].hex(), True))
+            t.daemon = True
+            t.start()
         return {}

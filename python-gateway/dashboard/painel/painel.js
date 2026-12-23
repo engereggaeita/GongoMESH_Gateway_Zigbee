@@ -12,12 +12,28 @@
   const br = (n, casas) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
   const S = { samba: {}, nos: {}, nomes: {}, sinais: {}, amostras: {}, configs: {}, cores: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
-    no: lembrar('gm-no') || '', vista: lembrar('gm-vista') || 'gauges', canais: JSON.parse(lembrar('gm-canais') || '{}'), lendo: {}, pesquisando: false, coordenador: '', form: null };
+    no: lembrar('gm-no') || '', vista: lembrar('gm-vista') || 'gauges', canais: JSON.parse(lembrar('gm-canais') || '{}'), fixos: {}, livre: lembrar('gm-no') || '', lendo: {}, pesquisando: false, coordenador: '', form: null };
   const MODOS = { desligado: 'Desligado', saida: 'Saída digital', entrada: 'Entrada digital', analogico: 'Leitura analógica', pwm: 'Saída PWM', outro: 'Função de fábrica' };
   const DIGITAIS = () => Object.keys(S.pinos).filter((c) => S.pinos[c].rele);
   const ANALOGICOS = () => Object.keys(S.pinos).filter((c) => S.pinos[c].sensor);
   const cfg = () => S.configs[S.no];
-  const nomeNo = (id) => (S.nos[id] && S.nos[id].ni) || (id || '').toUpperCase();
+  // o nome vem do banco do gateway. Sem nenhum nome salvo, o final do endereço diz qual nó é
+  const nomeSalvo = (id) => (S.nos[id] && S.nos[id].ni) || S.nomes[id] || '';
+  // nó fixado: cada tela pode abrir sempre no mesmo nó. S.livre é o escolhido na lista, usado pelas telas sem nó fixado
+  try { S.fixos = JSON.parse(lembrar('gm-fixos')) || {}; } catch (e) { /* valor estragado: começa sem nenhum */ }
+  const fixo = () => (TELAS[atual].usaNo && S.fixos[atual]) || '';
+  const noDaTela = () => { S.no = fixo() || S.livre; };
+  function botaoFixar(t, id) {
+    const f = !!id && S.fixos[t] === id;
+    return `<button class="btn fixar" data-fixar="${t}" data-id="${esc(id)}" aria-pressed="${f}" ${id ? '' : 'disabled'} title="${f ? 'Esta tela abre sempre neste nó. Clique para soltar e escolher outro' : 'Abrir esta tela sempre neste nó'}">${ic('f08d')}${f ? 'Fixado' : 'Fixar'}</button>`;
+  }
+  function fixar(t, id) {
+    if (S.fixos[t] === id) delete S.fixos[t]; else S.fixos[t] = id;
+    guardar('gm-fixos', JSON.stringify(S.fixos));
+    if (TELAS[t].usaNo) escolher(id);
+    desenhar();
+  }
+  const nomeNo = (id) => nomeSalvo(id) || (id ? `Sem nome (${id.slice(-4).toUpperCase()})` : '');
 
   // ---------- comunicação ----------
   // sessão terminada: volta à tela de login e, depois dela, a esta mesma tela
@@ -60,16 +76,17 @@
   }
   const botaoPesquisar = () => `<button class="btn principal" data-acao="pesquisar" ${S.pesquisando ? 'disabled' : ''}>${S.pesquisando ? ic('f2f1', 'gira') + 'Pesquisando…' : ic('f002') + 'Pesquisar nós'}</button>`;
   function barraNo(extra) {
-    const ops = Object.values(S.nos).map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === S.no ? 'selected' : ''}>${esc(n.ni || n.endereco64.toUpperCase())}</option>`).join('');
+    const ausente = fixo() && !S.nos[S.no] ? [{ endereco64: S.no }] : [];      // fixado que ainda não apareceu na rede
+    const ops = [...Object.values(S.nos), ...ausente].map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === S.no ? 'selected' : ''}>${esc(nomeNo(n.endereco64))}</option>`).join('');
     const c = cfg(), lendo = S.lendo[S.no] === true;
-    return `<div class="barra"><label class="campo">Nó com a BEESP MF<select data-acao="escolher">${S.no && S.nos[S.no] ? '' : '<option value="">Selecione o nó</option>'}${ops}</select></label>
+    return `<div class="barra"><label class="campo">Nó com a BEESP MF<select data-acao="escolher" ${fixo() ? 'disabled' : ''}>${S.no && (S.nos[S.no] || fixo()) ? '' : '<option value="">Selecione o nó</option>'}${ops}</select></label>${botaoFixar(atual, S.nos[S.no] || fixo() ? S.no : '')}
       <button class="btn" data-acao="ler" ${!S.no || lendo ? 'disabled' : ''}>${ic('f2f1', lendo ? 'gira' : '')}${lendo ? 'Lendo o nó…' : 'Ler configuração'}</button>${extra || ''}
       ${c && c.hardware ? `<span class="info">${esc(c.hardware)}${c.dorme ? ', nó que dorme: responde quando acorda' : ''}</span>` : ''}</div>`;
   }
   // devolve o aviso que impede a tela de funcionar, ou null se está tudo pronto
   function impedimento() {
-    if (!Object.keys(S.nos).length) return vazio('f1eb', 'Nenhum nó encontrado ainda', 'Pesquise a rede para o gateway localizar as placas BEESP MF ligadas.', botaoPesquisar());
-    if (!S.no || !S.nos[S.no]) return vazio('f2db', 'Escolha um nó', 'Selecione acima a placa que você quer usar.');
+    if (!fixo() && !Object.keys(S.nos).length) return vazio('f1eb', 'Nenhum nó encontrado ainda', 'Pesquise a rede para o gateway localizar as placas BEESP MF ligadas.', botaoPesquisar());
+    if (!fixo() && (!S.no || !S.nos[S.no])) return vazio('f2db', 'Escolha um nó', 'Selecione acima a placa que você quer usar.');
     if (S.samba[S.no]) return vazio('f0e7', 'Este nó está na SAMBA BLACK', 'Os relés dele são acionados na tela Relés (16 canais).', '<button class="btn" data-ir="reles">Abrir os relés</button>');
     if (!cfg()) {
       return S.lendo[S.no] === 'falhou'
@@ -81,9 +98,9 @@
   const foraDoModo = (c) => `<div class="fora"><span>Agora: ${MODOS[cfg().pinos[c].modo].toLowerCase()}.</span><button class="btn pequeno" data-ir="config">Mudar em Pinos da BEESP MF</button></div>`;
 
   // telas de comandos AT e console, em xbee.js
-  const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
+  const XB = window.telasXBee({ S, botaoFixar, $, ic, esc, br, avisar, pedir, nomeNo, nomeSalvo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
 
-  const SB = window.telaSamba({ S, $, ic, esc, avisar, pedir, nomeNo, botaoPesquisar, desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), ir: (t) => ir(t) });
+  const SB = window.telaSamba({ S, botaoFixar, $, ic, esc, avisar, pedir, nomeNo, botaoPesquisar, desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), ir: (t) => ir(t) });
 
   // ---------- telas ----------
   const TELAS = {
@@ -109,7 +126,7 @@
     if (!s) return '<span class="sinal vago">Medindo…</span>';
     if (s.dbm === null) return `<span class="sinal vago">${s.respondeu ? 'Sem medida' : 'Sem resposta'}</span>`;
     const [, barras, nome] = FORCA.find(([min]) => s.dbm >= min);
-    const pai = n.device_type !== 2 ? '' : n.parent === '0000' ? 'com o coordenador' : (Object.values(S.nos).find((p) => p.my === n.parent) || {}).ni;
+    const pai = n.device_type !== 2 ? '' : n.parent === '0000' ? 'com o coordenador' : nomeSalvo((Object.values(S.nos).find((p) => p.my === n.parent) || {}).endereco64);
     const via = !pai ? '' : pai.startsWith('com o ') ? pai : 'com ' + pai;
     return `<span class="sinal f${barras}${s.velho ? ' velho' : ''}" title="Medido às ${hora(s.ts)}"><span class="barras" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span><strong>${nome}</strong> <span class="num">${s.dbm} dBm</span><small>${s.velho ? 'às ' + hora(s.ts) : esc(via)}</small></span></span>`;
   }
@@ -149,7 +166,7 @@
     if (!nos.length) return cab + vazio('f1eb', 'Nenhum nó encontrado ainda', 'A pesquisa leva cerca de 8 segundos. Um XBee só aparece se estiver ligado e com o PAN ID em 0 ou igual ao do coordenador.');
     const linhas = nos.map((n) => {
       const a = S.amostras[n.endereco64], cad = S.cadastrados.includes(n.endereco64);
-      return `<tr><td><strong>${esc(n.ni || 'Sem nome')}</strong></td><td><span class="endereco"><span class="mono">${esc(n.endereco64.toUpperCase())}</span><button class="btn pequeno" data-copiar="${esc(n.endereco64.toUpperCase())}" aria-label="Copiar o endereço de ${esc(n.ni || 'nó sem nome')}">${S.copiado === n.endereco64.toUpperCase() ? ic('f00c') + 'Copiado' : ic('f0c5') + 'Copiar'}</button></span></td><td class="mono">${esc((n.my || '').toUpperCase())}</td>
+      return `<tr><td><strong>${esc(nomeSalvo(n.endereco64) || 'Sem nome')}</strong></td><td><span class="endereco"><span class="mono">${esc(n.endereco64.toUpperCase())}</span><button class="btn pequeno" data-copiar="${esc(n.endereco64.toUpperCase())}" aria-label="Copiar o endereço de ${esc(nomeSalvo(n.endereco64) || 'nó sem nome')}">${S.copiado === n.endereco64.toUpperCase() ? ic('f00c') + 'Copiado' : ic('f0c5') + 'Copiar'}</button></span></td><td class="mono">${esc((n.my || '').toUpperCase())}</td>
         <td>${esc(n.device_type_text || 'Não informado')}</td><td>${sinal(n)}</td><td class="num">${a && a.ts ? hora(a.ts) : 'Nenhuma'}</td>
         <td>${cad ? '<span class="selo ok">Cadastrado</span>' : `<button class="btn pequeno" data-cadastrar="${esc(n.endereco64)}">Cadastrar</button>`}</td>
         <td><button class="btn pequeno" data-config="${esc(n.endereco64)}">${ic('f1de')}Configurar</button></td></tr>`;
@@ -159,7 +176,7 @@
       const pai = nos.find((p) => p !== n && p.my === n.parent);
       (filhos[pai ? pai.my : '0000'] ||= []).push(n);
     });
-    const ramo = (id, visto) => (filhos[id] || []).filter((n) => !visto.includes(n.my)).map((n) => `<li><span class="folha">${ic(n.device_type === 1 ? 'f6ff' : 'f2db')}<span>${esc(n.ni || n.endereco64.toUpperCase())}<br><small>${esc(n.device_type_text)}</small></span></span>${(filhos[n.my] || []).length ? '<ul>' + ramo(n.my, [...visto, n.my]) + '</ul>' : ''}</li>`).join('');
+    const ramo = (id, visto) => (filhos[id] || []).filter((n) => !visto.includes(n.my)).map((n) => `<li><span class="folha">${ic(n.device_type === 1 ? 'f6ff' : 'f2db')}<span>${esc(nomeNo(n.endereco64))}<br><small>${esc(n.device_type_text)}</small></span></span>${(filhos[n.my] || []).length ? '<ul>' + ramo(n.my, [...visto, n.my]) + '</ul>' : ''}</li>`).join('');
     return cab + `<div class="card rolagem dispositivos"><table><thead><tr><th>Nome</th><th>Endereço 64 bits</th><th>MY</th><th>Tipo</th><th>Sinal</th><th>Última leitura</th><th>SiriNEO Things</th><th></th></tr></thead><tbody>${linhas}</tbody></table><p class="sub rodape-tabela">O sinal é medido pelo próprio nó e vale só para o último trecho de rádio. Se a mensagem passa por um roteador, é o sinal entre o nó e esse roteador.</p></div>
       <div class="card"><h2>Topologia da rede</h2><ul class="arvore"><li><span class="folha">${ic('f1eb')}<span>${esc(S.coordenador || 'Coordenador')}<br><small>Coordenador</small></span></span><ul>${ramo('0000', [])}</ul></li></ul></div>`;
   }
@@ -501,14 +518,14 @@
         </div></details></div>`;
   }
   function abrirCadastro(ieee) {
-    const f = $('pagina').querySelector('[data-form=cadastrar]'), n = ieee && S.nos[ieee.toLowerCase()];
+    const f = $('pagina').querySelector('[data-form=cadastrar]'), nome = ieee && nomeSalvo(ieee.toLowerCase());
     f.reset(); f.hidden = false;
-    f.elements.ieee.value = (ieee || '').toUpperCase(); if (n && n.ni) f.elements.nome.value = n.ni;
+    f.elements.ieee.value = (ieee || '').toUpperCase(); if (nome) f.elements.nome.value = nome;
     f.scrollIntoView({ block: 'center' });
-    f.elements[!ieee ? 'ieee' : n && n.ni ? 'token' : 'nome'].focus({ preventScroll: true });
+    f.elements[!ieee ? 'ieee' : nome ? 'token' : 'nome'].focus({ preventScroll: true });
   }
   function atualizarAdmin(novo) {
-    if (novo) { S.adm = novo; S.cadastrados = novo.dispositivos.map((d) => d.ieee.toLowerCase()); S.nomes = Object.fromEntries(novo.dispositivos.map((d) => [d.ieee.toLowerCase(), d.nome])); }
+    if (novo) { S.adm = novo; S.cadastrados = novo.dispositivos.map((d) => d.ieee.toLowerCase()); S.nomes = novo.nomes; }
     if (atual === 'admin' && S.adm && !$('adm')) $('pagina').innerHTML = telaAdmin();
     if (!$('adm')) return;
     $('pagina').querySelectorAll('[data-adm]').forEach((el) => {
@@ -676,7 +693,7 @@
   function ir(t, modo = '') {
     if (!TELAS[t]) t = 'dispositivos';
     if (S.cheia && t !== 'analogica') telaCheia(false);
-    atual = t;
+    atual = t; noDaTela();
     document.body.classList.remove('menu-aberto');
     $('titulo').textContent = TELAS[t].nome; $('trilha').textContent = TELAS[t].grupo;
     document.title = TELAS[t].nome + ' | GongoMESH Gateway';
@@ -688,8 +705,8 @@
     $('terminal').hidden = t === 'console';
     anotar(modo); barra();
   }
-  function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !S.samba[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
-  function escolher(id) { S.no = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
+  function lerSeFaltar() { if (TELAS[atual].usaNo && (S.nos[S.no] || fixo()) && !S.samba[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
+  function escolher(id) { S.no = S.livre = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
 
   // ---------- ações ----------
   async function pesquisar() {
@@ -712,8 +729,8 @@
     desenhar();
   }
   async function mandarPwm(c, v) {
-    const r = await no('pwm', { pino: c, pct: v });
-    if (r.ok && cfg()) cfg().pwm[c] = r.pct;
+    const conf = cfg(), r = await no('pwm', { pino: c, pct: v });
+    if (r.ok && conf) conf.pwm[c] = r.pct;
     desenhar();
   }
   $('pagina').addEventListener('click', async (e) => {
@@ -737,8 +754,8 @@
     if (d.vista) { S.vista = d.vista; guardar('gm-vista', d.vista); return desenhar(); }
     if (d.saida) {
       b.disabled = true;
-      const liga = b.getAttribute('aria-checked') !== 'true', r = await no('saida', { pino: d.saida, ligar: liga });
-      if (r.ok && cfg()) cfg().pinos[d.saida].valor = liga ? 5 : 4;
+      const conf = cfg(), liga = b.getAttribute('aria-checked') !== 'true', r = await no('saida', { pino: d.saida, ligar: liga });
+      if (r.ok && conf) conf.pinos[d.saida].valor = liga ? 5 : 4;
       return desenhar();
     }
     if (d.pwmAtalho) return mandarPwm(d.pwmAtalho, +d.v);
@@ -748,6 +765,7 @@
       if (d.funcao === 'analogico' && !S.form.ir) S.form.ir = 5000;
       return desenhar();
     }
+    if (d.fixar) return fixar(d.fixar, d.id);
     if (d.acao === 'pesquisar') return pesquisar();
     if (d.acao === 'ler') return lerNo();
     if (d.acao === 'aplicar') return aplicar();
@@ -924,7 +942,8 @@
     S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.nomes = r.nomes || {}; S.configs = r.configs; S.samba = r.samba || {}; S.cores = r.cores || {}; S.coordenador = r.coordenador; S.pan = r.pan_id;
     S.nos = Object.fromEntries(r.nos.map((n) => [n.endereco64, n]));
     Object.values(r.amostras).forEach((f) => { if (!S.amostras[f.endereco64] || S.amostras[f.endereco64].ts !== f.ts) amostra(f); });
-    if (!S.nos[S.no]) S.no = Object.keys(S.nos).length === 1 ? Object.keys(S.nos)[0] : S.no;
+    if (!S.nos[S.livre] && Object.keys(S.nos).length === 1) S.livre = Object.keys(S.nos)[0];
+    noDaTela();
     $('versao').textContent = 'v' + r.versao; $('demo').hidden = !r.demo; $('btn-sair').hidden = !r.login;
     status(r.status);
   }
@@ -935,9 +954,14 @@
       const { e, d } = JSON.parse(m.data);
       if (e === 'update') linha(d);
       else if (e === 'updateTable') {
-        S.nos[d.row.endereco64] = d.row;
+        if (!S.nos[d.row.endereco64] && S.lendo[d.row.endereco64] === 'falhou') S.lendo[d.row.endereco64] = false;      // apareceu agora: vale tentar de novo
+        S.nos[d.row.endereco64] = d.row; if (d.row.ni) S.nomes[d.row.endereco64] = d.row.ni;
         if (!S.no) escolher(d.row.endereco64);
         mudou('nos'); lerSeFaltar();
+      } else if (e === 'nome') {
+        if (d.nome) S.nomes[d.endereco64] = d.nome; else delete S.nomes[d.endereco64];
+        if (S.nos[d.endereco64]) S.nos[d.endereco64].ni = d.nome;
+        mudou('nos');
       } else if (e === 'updateSamples') amostra(d.frame);
       else if (e === 'samba') SB.chegou(d.endereco64, d.placa);
       else if (e === 'nodeConfig') { if (d.config) S.configs[d.endereco64] = d.config; else delete S.configs[d.endereco64]; mudou('config'); lerSeFaltar(); }

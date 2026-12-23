@@ -62,7 +62,7 @@ body.light-theme{--rolo:#c79a22;--rolo-vivo:#a87d0e}
 .barra{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:20px}
 .campo{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--texto2)}
 select,input[type=number],input[type=text]{height:42px;padding:0 12px;border:1px solid var(--borda);border-radius:8px;background:var(--campo);font-size:14px;font-weight:400;color:var(--texto)}
-.barra select{min-width:240px}
+.barra select{min-width:240px}.barra select:disabled{opacity:1;color:var(--texto);cursor:not-allowed}.fixar[aria-pressed=true]{border-color:var(--marca);color:var(--marca)}
 .btn{min-height:42px;padding:0 18px;border:1px solid var(--borda);border-radius:8px;background:none;font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--texto)}
 .btn:hover:not(:disabled){background:var(--hover)}
 .btn.principal{background:var(--azul);border-color:var(--azul);color:#04202e}

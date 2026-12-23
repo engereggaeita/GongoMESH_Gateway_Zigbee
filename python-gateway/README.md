@@ -82,6 +82,11 @@ Um `POST` em JSON por amostra de cada nó cadastrado, com `token`, `gateway`, `z
 - Relé acionado pelo painel é enviado na hora, em um pacote só com ele. Mudança de botão não espera o intervalo mínimo do cadastro.
 - Para trocar nomes, em `config/gateway_config.json`: `"telemetria_campos": {"luminosity_pct": "luz", "pot2_pct": ""}`. Vazio deixa de enviar.
 
+## Nomes dos dispositivos
+O último nome conhecido de cada nó fica no banco `data/nomes.db` (SQLite), que não vai para o Git e continua valendo depois de reiniciar ou atualizar. Código em `gongomesh/nomes.py`.
+- O nome gravado no XBee (`NI`) vale mais que o do cadastro. Um pacote sem nome nunca apaga o que está no banco; só apagar o `NI` em Configurar XBee apaga.
+- Quando chega algo de um nó sem nome conhecido, o gateway lê o `NI` dele em segundo plano: a cada 30 s se ele não responder, a cada hora se responder que não tem nome.
+
 ## Comandos e campos novos (contrato v1.2 com a SiriNEO Things)
 Os dois vêm **desligados**, cada um com a sua chave. Ligue em Administração, Opções avançadas, **Comandos da SiriNEO Things**.
 - **Receber comandos** (`comandos_ativo`): consulta `GET /api/gateway/comandos/pendentes` a cada `comandos_intervalo_s` (vale o maior entre este e o `intervalo_s` da resposta), com o token do gateway no cabeçalho. Aciona `relay1` a `relay4`, `rgb_r`, `rgb_g` (0/1) e `pwm0`, `pwm1` (0 a 100), um por vez, lê o pino de volta e confirma em `POST /api/gateway/comandos/<id>/confirmacao`. Código em `gongomesh/comandos_nuvem.py`.

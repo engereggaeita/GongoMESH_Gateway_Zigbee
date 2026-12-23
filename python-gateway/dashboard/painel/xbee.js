@@ -37,7 +37,7 @@ window.telasXBee = function (G) {
   const nomeDe = (no) => (no === LOCAL ? S.coordenador || 'Coordenador' : ehUsb(no) ? ((daUsb(no) || {}).nome || 'XBee sem nome') + ' (USB)' : G.nomeNo(no));
   const opcoesNos = (sel) => `<option value="local" ${sel === LOCAL ? 'selected' : ''}>${esc(S.coordenador || 'Coordenador')} (XBee do gateway)</option>` +
     X.usb.filter((p) => p.xbee).map((p) => `<option value="${esc(p.xbee.no)}" ${p.xbee.no === sel ? 'selected' : ''}>${esc(p.xbee.nome || 'Sem nome')} (na USB, ${esc(p.xbee.ieee)})</option>`).join('') +
-    Object.values(S.nos).map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === sel ? 'selected' : ''}>${esc(n.ni || 'Sem nome')} (${esc(n.endereco64.toUpperCase())})</option>`).join('');
+    [...Object.values(S.nos), ...(sel !== LOCAL && !ehUsb(sel) && !S.nos[sel] ? [{ endereco64: sel }] : [])].map((n) => `<option value="${esc(n.endereco64)}" ${n.endereco64 === sel ? 'selected' : ''}>${esc(G.nomeSalvo(n.endereco64) || 'Sem nome')} (${esc(n.endereco64.toUpperCase())})</option>`).join('');
   const bytesDe = (h) => (h.match(/../g) || []).map((b) => parseInt(b, 16));
   const hexDe = (bs) => [...bs].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   const ascii = (bs) => [...bs].map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
@@ -177,7 +177,7 @@ window.telasXBee = function (G) {
     const g = X.grupos[X.grupo], lista = visiveis(), some_ = lista.filter(some).length, mostra = lista.filter((c) => !some(c)), ocupado = X.lendo || X.gravando;
     const h = vals().HV, v = vals().VR, busca = X.busca.trim();
     const contagem = (gr) => { const n = mudancas().filter((k) => gr.comandos.includes(X.cat[k])).length; return n ? `<b>${n}</b>` : ''; };
-    return `<div id="usb-painel"></div><div class="barra"><label class="campo">XBee<select data-at-no>${opcoesNos(X.no)}</select></label>
+    return `<div id="usb-painel"></div><div class="barra"><label class="campo">XBee<select data-at-no ${S.fixos.xbee === X.no ? 'disabled' : ''}>${opcoesNos(X.no)}</select></label>${ehUsb(X.no) ? '' : G.botaoFixar('xbee', X.no)}
         <button class="btn" data-at-ler="grupo" ${ocupado ? 'disabled' : ''}>${ic('f2f1', X.lendo ? 'gira' : '')}${X.lendo ? esc(X.lendo) : 'Ler de novo'}</button>
         <button class="btn" data-at-ler="tudo" ${ocupado ? 'disabled' : ''}>Ler todos os grupos</button>
         <button class="btn" data-acao="pesquisar" ${S.pesquisando ? 'disabled' : ''}>${ic('f002')}${S.pesquisando ? 'Pesquisando…' : 'Pesquisar nós'}</button>
@@ -298,7 +298,9 @@ window.telasXBee = function (G) {
     else if (!falta.length) redesenhar();
   }
   const todos = () => X.grupos.flatMap((g) => g.comandos).filter((c) => legivelPelaTela(c) && !some(c)).map((c) => c.cmd);
-  function abrirNo(no) { X.no = no; X.cru = {}; X.falha[no] = false; if (no !== LOCAL && !ehUsb(no)) G.escolher(no); }
+  // quem chega pelo botão Configurar de outra tela vê o nó que pediu; pelo menu, vê o fixado
+  function abrirFixado() { if (!X.pedido && S.fixos.xbee && S.fixos.xbee !== X.no) { X.no = S.fixos.xbee; X.cru = {}; X.falha[X.no] = false; redesenhar(); } X.pedido = false; }
+  function abrirNo(no) { X.pedido = !naTela(); X.no = no; X.cru = {}; X.falha[no] = false; if (no !== LOCAL && !ehUsb(no)) G.escolher(no); }
 
   async function gravar() {
     const mud = mudancas(), no = X.no, rede = mud.filter((k) => X.cat[k].rede), avisos = [];
@@ -355,7 +357,7 @@ window.telasXBee = function (G) {
     0x3e: 'conflito de PAN ID detectado', 0x3f: 'PAN ID trocado por conflito', 0x40: 'PAN ID do roteador trocado pelo coordenador', 0x42: 'o vigia da rede venceu', 0x80: 'erro da pilha Zigbee' };
   const ENTREGA = { 0: 'entregue', 1: 'o vizinho não confirmou', 2: 'canal ocupado', 0x15: 'endpoint inválido', 0x21: 'a rede não confirmou', 0x22: 'fora da rede', 0x23: 'endereçado a si mesmo', 0x24: 'endereço não encontrado',
     0x25: 'rota não encontrada', 0x26: 'nenhum vizinho repetiu a mensagem', 0x2c: 'sem memória livre', 0x32: 'sem memória livre', 0x74: 'dados grandes demais', 0x75: 'mensagem não retirada a tempo' };
-  const quem = (h) => { const id = h.toLowerCase(); return id === '000000000000ffff' ? 'todos os nós' : id === '0000000000000000' ? 'o coordenador' : (S.nos[id] && S.nos[id].ni) || S.nomes[id] || h; };
+  const quem = (h) => { const id = h.toLowerCase(); return id === '000000000000ffff' ? 'todos os nós' : id === '0000000000000000' ? 'o coordenador' : S.nos[id] || S.nomes[id] ? G.nomeNo(id) : h; };
   /** De qual dispositivo é o frame: quem mandou, ou para quem vai. Os comandos locais são do coordenador. */
   function enderecoDe(p) { const em = { 0x10: 2, 0x17: 2, 0x97: 2, 0x90: 1, 0x92: 1, 0x95: 1 }[p[0]]; return em ? hexDe(p.slice(em, em + 8)) : ''; }
   function dono(h) {
@@ -563,7 +565,7 @@ window.telasXBee = function (G) {
   const FMTS = [['explicado', 'Explicado'], ['hex', 'HEX'], ['ascii', 'ASCII'], ['dec', 'Decimal']];
   function telaConsole() {
     iniciais();
-    const dest = Object.values(S.nos).map((n) => `<option value="${esc(n.endereco64.toUpperCase())}">${esc(n.ni || n.endereco64.toUpperCase())}</option>`).join('');
+    const dest = Object.values(S.nos).map((n) => `<option value="${esc(n.endereco64.toUpperCase())}">${esc(G.nomeNo(n.endereco64))}</option>`).join('');
     const jan = (dir, nome) => `<section class="card janela-fr"><header><h2>${nome}</h2><span class="modo mini" role="group" aria-label="Formato de ${nome}">${FMTS.map(([k, n]) => `<button data-fmt="${k}" data-dir="${dir}" aria-pressed="${F.fmt[dir] === k}">${n}</button>`).join('')}</span></header><div class="frames" id="jan-${dir}" tabindex="0" aria-label="Frames: ${nome}"></div></section>`;
     return `<div class="barra"><label class="campo">Preencher o destino com<select data-destino><option value="">Escolha um XBee</option>${dest}<option value="0000000000000000">Coordenador</option><option value="000000000000FFFF">Todos os nós</option></select></label>
         <button class="btn" data-acao="pesquisar" ${S.pesquisando ? 'disabled' : ''}>${ic('f002')}${S.pesquisando ? 'Pesquisando…' : 'Pesquisar nós'}</button></div>
@@ -670,7 +672,7 @@ window.telasXBee = function (G) {
     chegou, usb: { ver: vigiarUsb, ficha, botaoLer, ler: lerFicha, procurar: (porta) => usbPedir('testar', porta), item: (porta) => X.usb.find((p) => p.porta === porta) },
     abrirNo, detalhe, texto, hexEspacado, dono, enderecoDe: (h) => enderecoDe(semEscape(h).slice(3, -1)).toLowerCase(), corDe, corCss, valores,
     telas: {
-      xbee: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaXBee, ouve: [], pronto: () => { mostrarUsb(); atualizar(); }, aoAbrir: async () => { vigiarUsb(); if (await catalogo()) { redesenhar(); lerSeFaltar(); } } },
+      xbee: { nome: 'Configurar XBee', grupo: 'Configuração', icone: 'f1de', html: telaXBee, ouve: [], pronto: () => { mostrarUsb(); atualizar(); }, aoAbrir: async () => { abrirFixado(); vigiarUsb(); if (await catalogo()) { redesenhar(); lerSeFaltar(); } } },
       console: { nome: 'Console', grupo: 'Configuração', icone: 'f120', html: telaConsole, ouve: [], pronto: () => { conferir(); encher('1'); encher('2'); }, aoAbrir: async () => { if (!X.grupos && await catalogo() && G.tela() === 'console') G.desenhar(); } },
     },
     nos() {

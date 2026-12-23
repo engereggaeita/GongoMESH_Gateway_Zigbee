@@ -17,6 +17,7 @@ from typing import Callable, Dict, Optional
 from . import beesp
 from . import comandos_at
 from . import config as C
+from . import nomes
 from . import samba
 from . import xbee_api as xb
 
@@ -160,6 +161,13 @@ class DashboardBridge:
         self.samples: Dict[str, dict] = {}    # ieee(lower) -> último frame de amostra
         self._nd_lock = threading.Lock()
         self.cores = Cores()
+        self.nomes = nomes.Nomes(os.path.join(C.DATA_DIR, "nomes.db"))
+        for d in C.load_devices():
+            self.nomes.guardar(d["ieee"], d["nome"], nomes.CADASTRO)
+        self._perguntar: Dict[str, None] = {}  # nós na fila para ler o nome, em ordem
+        self._fila_nomes = threading.Lock()
+        self._lendo_nomes = False
+        self._proxima: Dict[str, float] = {}  # ieee(lower) -> quando perguntar o nome de novo
         self.config = beesp.Configurador(gw)
         self.at = comandos_at.ComandosAT(gw, self.config)
         self.samba = samba.Samba(gw, self.config)
@@ -173,8 +181,81 @@ class DashboardBridge:
         self.hub.emit("update", hex_log("tx", raw))
 
     def publish_node(self, row: dict) -> None:
-        self.nodes[row["endereco64"]] = row
+        """Um nome novo vai para o banco; se o nó não mandou o nome, vale o que está lá."""
+        ieee = row["endereco64"]
+        self.nomes.guardar(ieee, row["ni"])
+        self._publica_no({**row, "ni": self.nomes.de(ieee)})
+
+    def _publica_no(self, row: dict) -> None:
+        ieee = row["endereco64"]
+        self.nodes[ieee] = row
+        self._nome_nos_descobertos(ieee, row["ni"])
         self.hub.emit("updateTable", {"row": row})
+
+    # ---------- nomes ----------
+    def _nome_nos_descobertos(self, ieee: str, nome: str) -> None:
+        d = self.gw.discovered.get(ieee.upper())
+        if d:
+            d["nome"] = nome
+
+    def nomear(self, ieee: str, nome: str, origem: str = nomes.XBEE) -> None:
+        """Guarda o nome e, se ele mudou, avisa todas as telas."""
+        if self.nomes.guardar(ieee, nome, origem):
+            self._avisa_nome(ieee.lower())
+
+    def trocar_nome(self, ieee: str, nome: str) -> None:
+        """A pessoa gravou o NI pela tela. Só aqui um nome vazio apaga o antigo; aí vale o do cadastro, se houver."""
+        if nomes.limpar(nome):
+            return self.nomear(ieee, nome)
+        self.nomes.esquecer(ieee)
+        dev = C.find_device(C.load_devices(), ieee)
+        if dev:
+            self.nomes.guardar(ieee, dev["nome"], nomes.CADASTRO)
+        self._avisa_nome(ieee.lower())
+
+    def _avisa_nome(self, ieee: str) -> None:
+        nome = self.nomes.de(ieee)
+        self._nome_nos_descobertos(ieee, nome)
+        self.hub.emit("nome", {"endereco64": ieee, "nome": nome})
+        if ieee in self.nodes:
+            self._publica_no({**self.nodes[ieee], "ni": nome})
+
+    def ouviu(self, ieee: str, nwk: int) -> None:
+        """Chegou algo deste nó, sem o nome dele. Se ninguém sabe o nome, pergunta."""
+        ieee = ieee.lower()
+        if not ieee.strip("0"):                # é o próprio coordenador
+            return
+        if ieee not in self.nodes:
+            self.publish_node(node_row(ieee, nwk, ""))
+        if not self.nomes.de(ieee):
+            self.perguntar_nome(ieee)
+
+    def perguntar_nome(self, ieee: str, agora: bool = False) -> None:
+        """Lê o NI em segundo plano, um nó por vez. A resposta entra por on_frame, como qualquer NI que chegar."""
+        ieee = ieee.lower()
+        with self._fila_nomes:
+            if not agora and time.monotonic() < self._proxima.get(ieee, 0):
+                return
+            self._perguntar[ieee] = None
+            if self._lendo_nomes:
+                return
+            self._lendo_nomes = True
+        threading.Thread(target=self._ler_nomes, name="nomes", daemon=True).start()
+
+    def _ler_nomes(self) -> None:
+        while True:
+            with self._fila_nomes:
+                if not self._perguntar:
+                    self._lendo_nomes = False
+                    return
+                ieee = next(iter(self._perguntar))
+                del self._perguntar[ieee]
+                self._proxima[ieee] = time.monotonic() + 30        # sem resposta (nó que dorme, rádio ocupado): tenta logo
+            try:
+                if self.config.nome(ieee) is not None:             # respondeu e não tem nome: não insiste
+                    self._proxima[ieee] = time.monotonic() + 3600
+            except Exception as e:
+                log.info("Nome de %s ainda desconhecido: %s", ieee.upper(), e)
 
     def publish_sample(self, frame: dict) -> None:
         self.samples[frame["endereco64"]] = frame
@@ -238,6 +319,8 @@ class DashboardBridge:
     def achou(self, n: dict) -> None:
         self.publish_node(node_row(n["ieee"], int(n["nwk"], 16), n["nome"], n["parent"], n["device_type"]))
         self.gw._seen(n["ieee"], n["nome"], int(n["nwk"], 16))
+        if not self.nomes.de(n["ieee"]):
+            self.perguntar_nome(n["ieee"])
 
     def _remote_at(self, d: dict) -> dict:
         try:

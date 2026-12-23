@@ -1,8 +1,4 @@
 /* Telas da SAMBA BLACK. Usa as cores de painel.css e as peças de beesp-mf.css. */
-.sb-resumo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 20px;align-items:center}
-.sb-resumo b{font-size:30px;font-weight:600;line-height:1.1;color:var(--ativo);white-space:nowrap}
-.sb-resumo b small{font-size:15px;font-weight:500;color:var(--texto2)}
-.sb-resumo p{color:var(--texto2);font-size:14px}
 .sb-num{display:inline-grid;place-items:center;min-width:38px;height:28px;padding:0 7px;border-radius:7px;background:#0077b6;color:#fff;font-size:13px;font-weight:700}
 .sb-mapa{position:relative;max-width:620px;margin:0 auto;aspect-ratio:833/801;background:url(samba-black/placa.jpg) center/100% 100%;border-radius:8px;overflow:hidden}
 .sb-duas{display:grid;grid-template-columns:minmax(0,620px) minmax(240px,1fr);gap:26px;align-items:start}
@@ -22,20 +18,18 @@
 .sb-mapa,.sb-jump{width:100%}
 .sb-soq .fundo{fill:var(--card)}
 .bm-texto .modo,.sb-barra .modo{align-self:flex-start;max-width:100%}
-.sb-resumo .selo{justify-self:start}
 .bm-fig img.sb-foto{max-width:440px}
-@media(max-width:640px){.sb-resumo{grid-template-columns:minmax(0,1fr)}.bm-texto .modo{display:flex}.bm-texto .modo button{flex:1;padding:4px 6px}}
+@media(max-width:640px){.bm-texto .modo{display:flex}.bm-texto .modo button{flex:1;padding:4px 6px}}
 .bm .rolagem:has(>.sb-soq){overflow-x:auto}
 /* Relé: interruptor em cima, contato embaixo. Verde ligado, vermelho desligado, cinza sem saída ou sem resposta */
-.sb-reles{gap:14px;margin-top:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
-@media(min-width:1700px){.sb-reles{grid-template-columns:repeat(8,minmax(0,1fr))}.sb-reles .sb-rele{padding:14px 10px}}
+.sb-reles{gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:900px){.sb-reles{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
 .sb-rele{--estado:var(--mudo);display:flex;flex-direction:column;align-items:center;gap:10px;margin:0!important;padding:14px;text-align:center}
 .sb-rele.ligado{--estado:var(--ativo);--cor1:#66bb6a;--cor2:#43a047;--cor3:#66bb6a;--forca:45%}
 .sb-rele.desligado{--estado:var(--erro);--cor1:#ff8a80;--cor2:#e5534b;--cor3:#ff8a80}
 .sb-rele.sem,.sb-rele.vago,.sb-rele.outra{--cor1:var(--borda);--cor2:var(--borda);--cor3:var(--borda);box-shadow:none}
 .sb-rele.sem{--miolo:var(--fundo)}.sb-rele.sem .sb-num{background:none;border:1px dashed var(--mudo);color:var(--texto2)}.sb-rele.sem :is(.sb-sw,svg){opacity:.4}
-.sb-rele h2{margin:0 0 4px}.sb-rele .sub{font-size:12.5px;color:var(--mudo)}
+.sb-topo{display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}.sb-topo .sub{font-size:12px;color:var(--mudo)}
 .sb-sw{width:64px;height:104px;padding:6px;border:2px solid var(--borda);border-radius:14px;background:var(--campo);perspective:260px;color:inherit}
 button.sb-sw:disabled{opacity:1}
 .sb-key{display:flex;flex-direction:column;justify-content:space-between;align-items:center;height:100%;padding:10px 0;border:1px solid var(--estado);border-radius:9px;background:var(--hover);font-weight:700;font-size:16px;line-height:1.2;color:var(--estado);transform:rotateX(-24deg);box-shadow:0 -5px 0 var(--estado);transition:transform .18s ease-in,box-shadow .18s,color .18s,border-color .18s}
@@ -43,9 +37,32 @@ button.sb-sw:disabled{opacity:1}
 .sb-rele svg{display:block;width:100%;max-width:180px;color:var(--estado);transition:color .16s .14s}.sb-rele svg text{fill:var(--texto2);font:600 13px Inter,"Segoe UI",sans-serif}
 .sb-braco{transform-origin:55px 45px;transform:rotate(-28deg);transition:transform .16s ease-in .14s}.ligado .sb-braco{transform:rotate(0)}
 .sb-bobina{fill:currentColor;fill-opacity:0;transition:fill-opacity .15s}.ligado .sb-bobina{fill-opacity:.35}
-.sb-st{min-height:2.9em;display:grid;place-items:center;font-size:13px;line-height:1.45;color:var(--estado)}.sb-rele.sem .sb-st{color:var(--texto2)}
+.sb-st{min-height:1.45em;display:grid;place-items:center;font-size:13px;line-height:1.45;color:var(--estado)}.sb-rele.sem .sb-st{color:var(--texto2)}
 .sb-rele.espera{--estado:var(--ouro)}.espera .sb-st{animation:sb-pisca 1s ease-in-out infinite alternate}@keyframes sb-pisca{to{opacity:.45}}
 .sb-rele .sb-nome{width:100%;height:36px;font-size:13px;text-align:center}
-.sb-fim{margin:18px 0 0}.sb-preparo ol{padding-left:20px;margin-bottom:18px;color:var(--texto2)}.sb-preparo li{margin-bottom:10px}.sb-preparo strong{color:var(--texto)}.sb-preparo .sub{font-size:13px;color:var(--mudo)}.sb-preparo .barra{margin-bottom:12px}
+.sb-preparo ol{padding-left:20px;margin-bottom:18px;color:var(--texto2)}.sb-preparo li{margin-bottom:10px}.sb-preparo strong{color:var(--texto)}.sb-preparo .sub{font-size:13px;color:var(--mudo)}.sb-preparo .barra{margin-bottom:12px}
 @media(max-width:480px){.sb-reles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sb-rele{padding:12px 8px}}
 @media(prefers-reduced-motion:reduce){.sb-key,.sb-braco,.sb-bobina,.sb-rele svg{transition:none}.espera .sb-st{animation:none}}
+
+.sb-conta{gap:10px;white-space:nowrap}.sb-mais{position:relative;margin-left:auto}.sb-mais summary{list-style:none}.sb-mais summary::-webkit-details-marker{display:none}
+.sb-mais>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:5;width:290px;display:grid;gap:8px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}.sb-mais p{font-size:13px;line-height:1.5;color:var(--texto2)}
+@media(max-width:640px){.sb-mais>.card{width:100%}}
+/* No computador os 16 relés cabem na tela, em duas fileiras de 8. A altura dos cartões acompanha a da janela */
+@media(min-width:1200px) and (min-height:600px){
+  .pagina:has(>.sb-reles){display:flex;flex-direction:column;padding-top:14px;padding-bottom:14px}
+  .pagina:has(>.sb-reles)>*{width:100%}
+  .pagina:has(>.sb-reles)>.barra{flex:none;margin-bottom:14px;gap:10px}.pagina:has(>.sb-reles) .barra select{min-width:190px}.pagina:has(>.sb-reles) .barra .btn{padding:0 13px}
+  .sb-reles{flex:1 1 0;min-height:350px;max-height:760px;gap:12px;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+  .sb-reles .sb-rele{container-type:size;min-height:0;padding:9px 8px;gap:5px;justify-content:space-between}
+  .sb-reles .sb-num{min-width:32px;height:22px;padding:0 5px;font-size:12px}.sb-reles .sb-topo{gap:6px}
+  .sb-reles .sb-sw{flex:none;height:clamp(54px,34cqh,112px);width:auto;aspect-ratio:.64;padding:4px;border-radius:11px}
+  .sb-reles .sb-key{padding:7% 0;font-size:clamp(11px,6cqh,16px);line-height:1.1}
+  .sb-reles .sb-rele svg{flex:1 1 0;min-height:0;max-width:170px}
+  .sb-reles .sb-st{font-size:12px}.sb-reles .sb-nome{flex:none;height:clamp(26px,13cqh,36px);padding:0 6px;font-size:12px}
+  @container (max-width:165px){.sb-dio{display:none}}
+}
+@media(min-width:1200px) and (max-width:1560px){.sb-canais{display:none}}
+@media(min-width:1200px) and (min-height:600px) and (max-height:760px){
+  .sb-reles .sb-rele{padding:6px;gap:3px}
+  .sb-reles .sb-sw{height:clamp(48px,30cqh,70px)}.sb-reles .sb-nome{height:24px}
+}
