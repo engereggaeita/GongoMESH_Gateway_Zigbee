@@ -179,6 +179,15 @@ class Configurador:
             raise ErroNo("Outra configuração está em andamento. Aguarde terminar.")
         return self._lock
 
+    def _na_samba(self, ieee: str) -> bool:
+        """Nó encaixado em uma SAMBA BLACK: os mesmos pinos acionam outros relés, então nada da BEESP MF vale para ele."""
+        s = getattr(self.gw.bridge, "samba", None)
+        return s is not None and s.tem(ieee)
+
+    def _recusa_samba(self, ieee: str) -> None:
+        if self._na_samba(ieee):
+            raise ErroNo("Este nó está na SAMBA BLACK. Use a tela Relés (16 canais).")
+
     def _publica(self, ieee: str, cfg: dict) -> dict:
         self.configs[ieee] = cfg
         self.gw.bridge.hub.emit("nodeConfig", {"endereco64": ieee, "config": cfg})
@@ -204,7 +213,8 @@ class Configurador:
         self._brutos[ieee] = bruto
         self._guarda_ref(ieee, cfg["vref_mv"])
         self._publica(ieee, cfg)
-        self.gw.enviar_modos(ieee, modos(cfg))
+        if not self._na_samba(ieee):
+            self.gw.enviar_modos(ieee, modos(cfg))
         return cfg
 
     def _anota(self, ieee: str, valores: Dict[str, bytes]) -> None:
@@ -260,6 +270,7 @@ class Configurador:
         }
 
     def ler(self, ieee: str) -> dict:
+        self._recusa_samba(ieee)
         lock = self._exclusivo()
         try:
             return self._lido(ieee, self._ler(ieee))
@@ -269,7 +280,7 @@ class Configurador:
     def ler_se_faltar(self, ieee: str, depois: Optional[Callable[[str], None]] = None) -> None:
         """Lê em segundo plano o modo dos pinos de um nó que está enviando, para saber o que é relé e o que é botão."""
         ieee = ieee.lower()
-        if ieee in self.configs or time.monotonic() < self._proxima.get(ieee, 0) or not self._lendo_sozinho.acquire(blocking=False):
+        if self._na_samba(ieee) or ieee in self.configs or time.monotonic() < self._proxima.get(ieee, 0) or not self._lendo_sozinho.acquire(blocking=False):
             return
         self._proxima[ieee] = time.monotonic() + 600
 
@@ -332,6 +343,7 @@ class Configurador:
 
     def configurar(self, ieee: str, pedido: dict) -> dict:
         pedido = self.validar(pedido)
+        self._recusa_samba(ieee)
         lock = self._exclusivo()
         try:
             bruto = self._ler(ieee)
@@ -366,6 +378,8 @@ class Configurador:
 
         Um IS só traz todos os pinos digitais, inclusive os de saída. Se ele falhar, vai ao menos o que mudou (`campos`).
         """
+        if self._na_samba(ieee):
+            return
         cfg = self.configs.get(ieee)
         if not cfg:                                           # sem os modos não dá para separar relé de botão
             self.ler_se_faltar(ieee, self._reenviar_saidas)
@@ -392,6 +406,7 @@ class Configurador:
     def _pino_no_modo(self, ieee: str, cmd: str, modo: str) -> None:
         if cmd not in PINOS or modo not in PINOS[cmd]["modos"]:
             raise ErroNo("Pino inválido.")
+        self._recusa_samba(ieee)
         v = int.from_bytes(self._cmd(ieee, cmd), "big")
         if modo_do_valor(cmd, v) != modo:
             raise ErroNo(f"O pino {PINOS[cmd]['pino']} não está configurado para isso. Ajuste em Pinos da BEESP MF.")
@@ -459,6 +474,8 @@ class Configurador:
             raise Recusado("ocupado")
         try:
             no_prazo()
+            if self._na_samba(ieee):                          # relay1 da BEESP MF seria outro relé na SAMBA BLACK
+                raise Recusado("pino_em_outro_modo")
             v = at(cmd)
             self._anota(ieee, {cmd: v})
             n = int.from_bytes(v, "big")

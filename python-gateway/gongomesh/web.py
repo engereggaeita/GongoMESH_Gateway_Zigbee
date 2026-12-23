@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
 from . import beesp
+from . import samba
 from . import comandos_at
 from . import config as C
 from . import provision
@@ -266,6 +267,23 @@ class Handler(BaseHTTPRequestHandler):
                 res = cfg.pwm(ieee, d.get("pino"), d.get("pct"))
             elif acao == "sinal":
                 res = cfg.sinal(ieee)
+            elif acao.startswith("samba-"):
+                sb = self.gw.bridge.samba
+                if acao == "samba-ler":
+                    res = {"placa": sb.ler(ieee)}
+                elif acao == "samba-preparar":
+                    res = {"placa": sb.preparar(ieee, d.get("nivel"))}
+                elif acao == "samba-soltar":
+                    sb.soltar(ieee)
+                    res = {"placa": None}
+                elif acao == "samba-nome":
+                    res = {"placa": sb.nomear(ieee, d.get("rele"), d.get("nome"))}
+                elif acao == "samba-rele" and isinstance(d.get("ligar"), bool):
+                    res = {"placa": sb.rele(ieee, d.get("rele"), d["ligar"])}
+                elif acao == "samba-todos" and isinstance(d.get("ligar"), bool):
+                    res = {"placa": sb.todos(ieee, d["ligar"])}
+                else:
+                    return self._json(400, {"ok": False, "erro": "Pedido inválido."})
             elif acao == "amostrar":
                 res = cfg.amostrar(ieee)
             else:
@@ -329,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(devs, ensure_ascii=False), "application/json")
         if u.path == "/api/painel":
             nomes = {d["ieee"].lower(): d["nome"] for d in C.load_devices()}
-            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "cadastrados": list(nomes), "nomes": nomes,
+            return self._json(200, {**gw.bridge.estado(), "pinos": beesp.PINOS, "reles_samba": samba.RELES, "cadastrados": list(nomes), "nomes": nomes,
                                     "versao": __version__, "coordenador": gw.cfg["nome_no"], "pan_id": gw.cfg["pan_id"],
                                     "demo": gw.demo, "login": self.acesso.exigido(), "status": situacao(gw)})
         if u.path == "/api/at":

@@ -445,3 +445,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--azul)}
 .lidas .curto,.compacta .lidas .longo{display:none}.compacta .lidas .curto{display:inline}
 .compacta .g .legenda{min-height:1.25em}
 .cheia-corpo .g h2{min-height:1.25em}
+/* logo no canto esquerdo; os botões continuam no meio da tela */
+.cheia-topo{position:relative;min-height:54px}
+.cheia-topo img{position:absolute;left:4px;top:50%;height:54px;width:auto;transform:translateY(-50%)}
+@media(max-width:999px),(max-height:520px){.cheia-topo{min-height:40px}.cheia-topo img{height:40px}}
+@media(max-width:759px),(max-width:999px) and (orientation:portrait){.cheia-topo img{position:static;transform:none}}

@@ -11,7 +11,7 @@
   const hora = (ts) => new Date(ts).toLocaleTimeString('pt-BR');
   const br = (n, casas) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
-  const S = { nos: {}, nomes: {}, sinais: {}, amostras: {}, configs: {}, cores: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
+  const S = { samba: {}, nos: {}, nomes: {}, sinais: {}, amostras: {}, configs: {}, cores: {}, pinos: {}, cadastrados: [], historico: {}, eventos: [], linhas: [],
     no: lembrar('gm-no') || '', vista: lembrar('gm-vista') || 'gauges', canais: JSON.parse(lembrar('gm-canais') || '{}'), lendo: {}, pesquisando: false, coordenador: '', form: null };
   const MODOS = { desligado: 'Desligado', saida: 'Saída digital', entrada: 'Entrada digital', analogico: 'Leitura analógica', pwm: 'Saída PWM', outro: 'Função de fábrica' };
   const DIGITAIS = () => Object.keys(S.pinos).filter((c) => S.pinos[c].rele);
@@ -70,6 +70,7 @@
   function impedimento() {
     if (!Object.keys(S.nos).length) return vazio('f1eb', 'Nenhum nó encontrado ainda', 'Pesquise a rede para o gateway localizar as placas BEESP MF ligadas.', botaoPesquisar());
     if (!S.no || !S.nos[S.no]) return vazio('f2db', 'Escolha um nó', 'Selecione acima a placa que você quer usar.');
+    if (S.samba[S.no]) return vazio('f0e7', 'Este nó está na SAMBA BLACK', 'Os relés dele são acionados na tela Relés (16 canais).', '<button class="btn" data-ir="reles">Abrir os relés</button>');
     if (!cfg()) {
       return S.lendo[S.no] === 'falhou'
         ? vazio('f071', 'Não consegui ler este nó', 'Confira se ele está ligado e no alcance da rede.', '<button class="btn" data-acao="ler">Tentar de novo</button>')
@@ -82,6 +83,8 @@
   // telas de comandos AT e console, em xbee.js
   const XB = window.telasXBee({ S, $, ic, esc, br, avisar, pedir, nomeNo, escolher: (id) => escolher(id), desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), querUsb: () => $('splash').open && ehAdaptador(), usbMudou: () => { if (S.serial) janela(); } });
 
+  const SB = window.telaSamba({ S, $, ic, esc, avisar, pedir, nomeNo, botaoPesquisar, desenhar: () => desenhar(), tela: () => atual, janela: (d) => abrirDialogo(d), ir: (t) => ir(t) });
+
   // ---------- telas ----------
   const TELAS = {
     dispositivos: { nome: 'Dispositivos', grupo: 'Rede', icone: 'f1eb', html: telaDispositivos, ouve: ['nos', 'amostra', 'sinal'], aoAbrir: () => medirSinais() },
@@ -89,11 +92,13 @@
     entrada: { nome: 'Entrada digital', grupo: 'BEESP MF', icone: 'f25a', html: telaEntrada, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     analogica: { nome: 'Leitura analógica', grupo: 'BEESP MF', icone: 'f625', html: telaAnalogica, ouve: ['nos', 'config', 'amostra'], usaNo: true },
     pwm: { nome: 'Saída PWM', grupo: 'BEESP MF', icone: 'f83e', html: telaPwm, ouve: ['nos', 'config'], usaNo: true },
+    reles: SB.tela,
     ...XB.telas,
     config: { nome: 'Pinos da BEESP MF', grupo: 'Configuração', icone: 'f2db', html: telaConfig, ouve: ['nos', 'config'], usaNo: true },
     admin: { nome: 'Administração', grupo: 'Configuração', icone: 'f013', html: telaAdmin, ouve: [] },
     teoria: { nome: 'Teoria Zigbee', grupo: 'Aprender', icone: 'f19d', html: () => window.TeoriaZigbee.html(), ouve: [] },
     tutorial: { nome: 'Tutorial BEESP MF', grupo: 'Aprender', icone: 'f02d', html: () => window.TutorialBeesp.html(), ouve: [] },
+    samba: { nome: 'Tutorial SAMBA BLACK', grupo: 'Aprender', icone: 'f02d', html: () => window.TutorialSamba.html(), ouve: [] },
   };
   let atual = 'dispositivos';
 
@@ -297,7 +302,7 @@
     const vista = `<div class="modo" role="group" aria-label="Forma de exibição">${[['gauges', 'Gauges'], ['cartoes', 'Cartões e gráfico']].map(([v, n]) => `<button data-vista="${v}" aria-pressed="${S.vista === v}">${n}</button>`).join('')}</div>`;
     const cheia = `<button class="btn cheia-botao" data-cheia="${S.cheia ? '' : '1'}">${ic(S.cheia ? 'f066' : 'f065')}${S.cheia ? 'Sair da tela inteira' : 'Tela inteira'}</button>`;
     if (S.cheia) {
-      return `<div class="cheia-topo"><strong>${esc(nomeNo(S.no))}</strong>${vista}${ler}${cheia}</div><div class="cheia-corpo">${S.vista === 'gauges' ? telaGauges(b) : cartoes(b)}${ativos.length ? `<div class="card cheia-tabela">${lidas(ativos, 5)}</div>` : ''}</div>`;
+      return `<div class="cheia-topo"><img src="painel/logo.png" alt="SiriNEO Things"><strong>${esc(nomeNo(S.no))}</strong>${vista}${ler}${cheia}</div><div class="cheia-corpo">${S.vista === 'gauges' ? telaGauges(b) : cartoes(b)}${ativos.length ? `<div class="card cheia-tabela">${lidas(ativos, 5)}</div>` : ''}</div>`;
     }
     if (S.vista === 'gauges') return barraNo(ler + vista + nota + cheia) + limite + telaGauges(b);
     return barraNo(ler + vista + nota + cheia) + limite + cartoes(b) + (ativos.length ? `<div class="card"><details ${S.tabela ? 'open' : ''} data-tabela><summary>Ver as leituras em tabela</summary><div class="rolagem">${lidas(ativos)}</div></details></div>` : '');
@@ -628,10 +633,10 @@
     if (apertado) { redesenharAoSoltar = tipo; return; }         // trocar o botão no meio do clique faria o clique se perder
     const el = document.activeElement;
     // não troca a tela debaixo de quem está com uma lista aberta ou arrastando o controle
-    if (TELAS[atual].ouve.includes(tipo) && !(el && $('pagina').contains(el) && el.matches('select,input[type=range]'))) desenhar();
+    if (TELAS[atual].ouve.includes(tipo) && !(el && $('pagina').contains(el) && el.matches('select,input[type=range],[data-sb-nome]'))) desenhar();
   }
   // ---------- navegação: histórico do navegador, barra do alto e janelas ----------
-  const CURSO = { teoria: ['gm-teoria', () => window.TeoriaZigbee, 'data-tz-cap'], tutorial: ['gm-beesp', () => window.TutorialBeesp, 'data-bm-cap'] };
+  const CURSO = { teoria: ['gm-teoria', () => window.TeoriaZigbee, 'data-tz-cap'], tutorial: ['gm-beesp', () => window.TutorialBeesp, 'data-bm-cap'], samba: ['gm-samba', () => window.TutorialSamba, 'data-sb-cap'] };
   const N = { capitulo: '' };
   const capituloDe = (t) => (CURSO[t] ? lembrar(CURSO[t][0]) || '' : '');
   const enderecoDe = (t) => '#' + t + (capituloDe(t) ? '/' + capituloDe(t) : '');
@@ -683,7 +688,7 @@
     $('terminal').hidden = t === 'console';
     anotar(modo); barra();
   }
-  function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
+  function lerSeFaltar() { if (TELAS[atual].usaNo && S.nos[S.no] && !S.samba[S.no] && !cfg() && !S.lendo[S.no]) lerNo(); }
   function escolher(id) { S.no = id; S.form = null; guardar('gm-no', id); if (S.lendo[id] === 'falhou') S.lendo[id] = false; }
 
   // ---------- ações ----------
@@ -916,7 +921,7 @@
   };
   async function carregar() {
     const r = await (await pedir('/api/painel')).json();
-    S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.nomes = r.nomes || {}; S.configs = r.configs; S.cores = r.cores || {}; S.coordenador = r.coordenador; S.pan = r.pan_id;
+    S.pinos = r.pinos; S.cadastrados = r.cadastrados; S.nomes = r.nomes || {}; S.configs = r.configs; S.samba = r.samba || {}; S.cores = r.cores || {}; S.coordenador = r.coordenador; S.pan = r.pan_id;
     S.nos = Object.fromEntries(r.nos.map((n) => [n.endereco64, n]));
     Object.values(r.amostras).forEach((f) => { if (!S.amostras[f.endereco64] || S.amostras[f.endereco64].ts !== f.ts) amostra(f); });
     if (!S.nos[S.no]) S.no = Object.keys(S.nos).length === 1 ? Object.keys(S.nos)[0] : S.no;
@@ -934,6 +939,7 @@
         if (!S.no) escolher(d.row.endereco64);
         mudou('nos'); lerSeFaltar();
       } else if (e === 'updateSamples') amostra(d.frame);
+      else if (e === 'samba') SB.chegou(d.endereco64, d.placa);
       else if (e === 'nodeConfig') { if (d.config) S.configs[d.endereco64] = d.config; else delete S.configs[d.endereco64]; mudou('config'); lerSeFaltar(); }
     };
     es.onerror = () => { caiu = true; status(null); };

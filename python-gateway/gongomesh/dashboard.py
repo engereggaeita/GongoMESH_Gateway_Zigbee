@@ -17,6 +17,7 @@ from typing import Callable, Dict, Optional
 from . import beesp
 from . import comandos_at
 from . import config as C
+from . import samba
 from . import xbee_api as xb
 
 log = logging.getLogger("gongomesh.dashboard")
@@ -161,6 +162,7 @@ class DashboardBridge:
         self.cores = Cores()
         self.config = beesp.Configurador(gw)
         self.at = comandos_at.ComandosAT(gw, self.config)
+        self.samba = samba.Samba(gw, self.config)
 
     # ---------- do gateway para o navegador ----------
     def on_rx(self, fr: xb.Frame) -> None:
@@ -181,7 +183,7 @@ class DashboardBridge:
     def estado(self) -> dict:
         """Tudo que a tela precisa ao abrir; depois ela se atualiza por /events."""
         return {"nos": list(self.nodes.values()), "amostras": self.samples, "configs": self.config.configs,
-                "cores": self.cores.todas()}
+                "cores": self.cores.todas(), "samba": self.samba.todas()}
 
     # ---------- do navegador para o gateway ----------
     def handle(self, event: str, data: Optional[dict]) -> dict:

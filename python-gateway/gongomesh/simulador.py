@@ -10,7 +10,7 @@ from . import beesp
 from . import config as C
 from . import xbee_api as xb
 
-S2, XB3 = 0x19, 0x42
+S2, PRO_S2, XB3 = 0x19, 0x1A, 0x42
 
 
 def _b(v: int, n: int) -> bytes:
@@ -279,7 +279,8 @@ def criar_gateway():
     C.CONFIG_PATH, C.DEVICES_PATH, C.DATA_DIR = (os.path.join(tmp, x) for x in ("cfg.json", "dev.json", ""))
     C.save_config({**C.DEFAULT_CONFIG, "serial_port": "simulada"})
     nos = [NoSimulado("0013A20041000001", 0x1A2B, "BEESPMF1", XB3, 1),
-           NoSimulado("0013A20040000002", 0x574A, "BEESPMF2", S2, 2)]
+           NoSimulado("0013A20040000002", 0x574A, "BEESPMF2", S2, 2),
+           NoSimulado("0013A20040000003", 0x3C10, "SAMBA1", PRO_S2, 1)]
     serial = SerialSimulada(nos, atraso=0.03)
     gw = Gateway(outbox_factory=lambda: Outbox(os.path.join(tmp, "o.db"), lambda: "", lambda: 1,
                                                poster=lambda *a: (200, "demo")))
@@ -305,6 +306,8 @@ def criar_gateway():
             time.sleep(0.1)
             agora = time.time()
             for n in nos:
+                if gw.bridge.samba.tem(n.ieee) or n.nome == "SAMBA1":
+                    continue
                 ir = n.val("IR") / 1000
                 if ir and agora >= prox.get(n.ieee, 0):
                     prox[n.ieee] = agora + ir
