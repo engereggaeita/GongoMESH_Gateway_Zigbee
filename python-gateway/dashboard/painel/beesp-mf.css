@@ -75,3 +75,18 @@
 .bm-passa{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:34px;padding-top:18px;border-top:1px solid var(--borda)}
 @media(max-width:1180px){.bm{grid-template-columns:minmax(0,1fr);gap:0}.bm-indice{display:none}.bm-escolha{display:flex}}
 @media(max-width:640px){.bm-moldura{padding:14px 12px}.bm .rolagem:has(>.bm-mapa,>.bm-soq)::before{content:"Arraste a figura para o lado";position:sticky;left:0;display:inline-block;font-size:12px;margin-bottom:8px}.bm-passa .btn{width:100%}}
+/* Conteúdo encostado à esquerda, junto do menu, usando a largura da tela (vence o limite de painel.css) */
+.pagina>#bm{max-width:1720px;margin-left:0;margin-right:0}
+.bm-fig svg,.bm-soq{max-width:980px}
+@media(min-width:1500px){.bm-texto{font-size:16px;line-height:1.7}.bm-texto table,.bm-texto .nota{font-size:15px}}
+@media(min-width:900px) and (max-width:1180px) and (orientation:landscape){.bm{grid-template-columns:200px minmax(0,1fr);gap:24px}.bm-indice{display:block}.bm-escolha{display:none}}
+.bm-mapa,.bm-fig img{max-width:1000px}
+.bm-mapa{margin:0 auto}
+.bm-fig img{margin:0 auto}
+/* Celular deitado: barras mais baixas só nesta tela, para sobrar altura para o texto */
+@media(max-height:500px) and (orientation:landscape){
+  body:has(#bm) .topbar{height:48px}
+  body:has(#bm) .navega{min-height:0;padding-top:3px;padding-bottom:3px}
+  body:has(#bm) .pagina{padding-top:12px}
+  .bm-escolha{flex-direction:row;align-items:center;gap:12px;margin-bottom:12px;white-space:nowrap}.bm-escolha select{flex:1;min-width:0;width:auto}
+}

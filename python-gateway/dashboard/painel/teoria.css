@@ -98,3 +98,15 @@ a.tz-ref:hover{text-decoration:underline}
 @media(max-width:1180px){.tz{grid-template-columns:minmax(0,1fr);gap:0}.tz-indice{display:none}.tz-escolha{display:flex}}
 .tz-texto td code{overflow-wrap:normal}
 @media(max-width:640px){.tz .rolagem.larga>table{min-width:560px}.tz .rolagem.larga::before{content:"Arraste o quadro para o lado";position:sticky;left:0;display:inline-block;font-size:12px;color:var(--texto2);margin-bottom:8px}.tz-regua{grid-template-columns:repeat(7,minmax(0,1fr))}.tz .rolagem:has(>svg)::before{content:"Arraste a figura para o lado";position:sticky;left:0;display:inline-block;font-size:12px;color:var(--texto2);margin-bottom:8px}.tz-fig,.tz-texto .card{padding:14px 12px}.tz-bits{grid-template-columns:repeat(4,minmax(0,1fr))}.tz-gloss{grid-template-columns:1fr;gap:2px}.tz-gloss dd{margin-bottom:12px}.tz-passa .btn{width:100%}}
+/* Conteúdo encostado à esquerda, junto do menu, usando a largura da tela (vence o limite de painel.css) */
+.pagina>#tz{max-width:1720px;margin-left:0;margin-right:0}
+.tz-fig svg,.tz-soq{max-width:980px}
+@media(min-width:1500px){.tz-texto{font-size:16px;line-height:1.7}.tz-texto table,.tz-texto .nota{font-size:15px}}
+@media(min-width:900px) and (max-width:1180px) and (orientation:landscape){.tz{grid-template-columns:200px minmax(0,1fr);gap:24px}.tz-indice{display:block}.tz-escolha{display:none}}
+/* Celular deitado: barras mais baixas só nesta tela, para sobrar altura para o texto */
+@media(max-height:500px) and (orientation:landscape){
+  body:has(#tz) .topbar{height:48px}
+  body:has(#tz) .navega{min-height:0;padding-top:3px;padding-bottom:3px}
+  body:has(#tz) .pagina{padding-top:12px}
+  .tz-escolha{flex-direction:row;align-items:center;gap:12px;margin-bottom:12px;white-space:nowrap}.tz-escolha select{flex:1;min-width:0;width:auto}
+}

@@ -156,6 +156,7 @@ window.TeoriaZigbee = (function () {
   const DIO = Array.from({ length: 15 }, (_, i) => 'DIO' + i);
   const PR = [4, 3, 2, 1, 0, 6, 8, 14, 5, 9, 12, 10, 11, 7, 13, 15].map((n) => 'DIO' + n);
   const PLACA = { DIO11: 'PB-1', DIO10: 'PB-2', DIO4: 'PB-3', DIO7: 'PB-4' };
+  const RELES = { DIO11: 'HK1', DIO10: 'HK2', DIO7: 'HK3', DIO4: 'HK4' };
   const SENSOR = { AD0: 'Pot. 2', AD1: 'Pot. 1', AD2: 'Luz', AD3: 'Temp.' };
   const MASCARAS = {
     ana: { nome: 'Canais analógicos', bits: ['AD0', 'AD1', 'AD2', 'AD3', '', '', '', 'VCC'], tam: 8, lig: 'O frame traz 2 bytes para cada um, nesta ordem: ', nada: 'Sem leitura analógica.', ex: [['BEESP MF completa', 0x0F], ['Sem o potenciômetro 1', 0x0D], ['Só a temperatura', 0x08]] },
@@ -188,6 +189,12 @@ window.TeoriaZigbee = (function () {
   // Frames de uma placa BEESP MF com endereços fictícios
   const NO = '0013A20040000001574A0101';
   const BEESP = montar(deHex('92' + NO + '00000F020002FF01330266'));
+  // 'ligados' e 'ana' chegaram de nós reais, com o número de série trocado; os outros seguem o mesmo formato
+  const RELE = '0013A200400000029DA3', ANA = '0013A20040000003F019';
+  const REAL = {
+    ligados: montar(deHex('92' + RELE + '01010C90000C90')), manda: montar(deHex('17010013A20040000002FFFE02503004')), ok: montar(deHex('9701' + RELE + '503000')),
+    hk2: montar(deHex('92' + RELE + '01010C90000890')), ana: montar(deHex('92' + ANA + '010100000F0304004503FF011A')),
+  };
   const EX = [
     ['BEESP MF: os quatro sensores (0x92)', BEESP],
     ['BEESP MF: botão PB-3 apertado (0x92)', montar(deHex('92' + NO + '0C90000C80'))],
@@ -195,6 +202,11 @@ window.TeoriaZigbee = (function () {
     ['BEESP MF: sem o potenciômetro 1 (0x92)', montar(deHex('92' + NO + '00000D020001330266'))],
     ['BEESP MF: ligar a saída D4 (0x17)', montar(deHex('17010013A20040000001FFFE02443405'))],
     ['BEESP MF: a saída D4 respondeu (0x97)', montar(deHex('97010013A20040000001574A443400'))],
+    ['Frame real: os quatro relés ligados (0x92)', REAL.ligados],
+    ['Relés: desligar o HK2 (0x17)', REAL.manda],
+    ['Relés: o nó respondeu (0x97)', REAL.ok],
+    ['Relés: leitura com o HK2 desligado (0x92)', REAL.hk2],
+    ['Frame real: sensores com um canal no máximo (0x92)', REAL.ana],
     ['Pesquisar nós (0x08)', montar([0x08, 1, 0x4E, 0x44])],
     ['Nó encontrado (0x88)', montar(deHex('88014E4400574A0013A2004000000153454E534F52310000000200C105101E'))],
     ['Dados recebidos (0x90)', montar(deHex('900013A20040522BAA7D8401527844617461'))],
@@ -234,8 +246,8 @@ window.TeoriaZigbee = (function () {
       const lista = (v, ns) => ns.filter((n, i) => n && v >> i & 1);
       const d = põe('Máscara digital', 2, (x) => { const v = x[0] << 8 | x[1]; return `${bin(v, 16)}: ${lista(v, DIO).join(', ') || 'nenhum pino'}.`; }), md = d[0] << 8 | d[1];
       const ma = põe('Máscara analógica', 1, (x) => `${bin(x[0], 8)}: ${lista(x[0], MASCARAS.ana.bits).join(', ') || 'nenhum canal'}.`)[0];
-      if (md) põe('Leitura digital', 2, (x) => { const v = x[0] << 8 | x[1]; return lista(md, DIO).map((n) => { const alto = v >> +n.slice(3) & 1; return `${n} em nível ${alto ? 'alto' : 'baixo'}${PLACA[n] ? ` (se for o botão ${PLACA[n]}: ${alto ? 'solto' : 'apertado'})` : ''}`; }).join(', ') + '.'; });
-      ['AD0', 'AD1', 'AD2', 'AD3'].forEach((n, i) => { if (ma >> i & 1) põe('Analógica ' + n, 2, (x) => { const v = x[0] << 8 | x[1]; return `${x[0]} × 256 + ${x[1]} = ${v}, que são ${num(v * E.vref / 1023, 1)} mV. Na BEESP MF: ${naPlaca(i, v)}.`; }); });
+      if (md) põe('Leitura digital', 2, (x) => { const v = x[0] << 8 | x[1]; return lista(md, DIO).map((n) => { const alto = v >> +n.slice(3) & 1; return `${n} em nível ${alto ? 'alto' : 'baixo'}${PLACA[n] ? ` (saída ${RELES[n]}: ${alto ? 'ligada' : 'desligada'}; botão ${PLACA[n]}: ${alto ? 'solto' : 'apertado'})` : ''}`; }).join(', ') + '.'; });
+      ['AD0', 'AD1', 'AD2', 'AD3'].forEach((n, i) => { if (ma >> i & 1) põe('Analógica ' + n, 2, (x) => { const v = x[0] << 8 | x[1]; return `${x[0]} × 256 + ${x[1]} = ${v}, que são ${num(v * E.vref / 1023, 1)} mV. Na BEESP MF: ${naPlaca(i, v)}.${v === 1023 ? ' Está no máximo da escala: confira o aviso sobre 1023 neste capítulo.' : ''}`; }); });
       if (ma & 0x80) põe('Tensão de alimentação', 2, (x) => `Contagem ${x[0] << 8 | x[1]}.`);
     };
     if (tipo === 0x08 || tipo === 0x09) { id(); cmd(); põe('Valor', dados.length - p, 'Valor a gravar. Sem este campo, o comando só lê.'); }
@@ -307,10 +319,10 @@ window.TeoriaZigbee = (function () {
   const RESUMO = {
     inicio: 'O que é o padrão, o que é o módulo e por que não são a mesma coisa.', camadas: 'Quem cuida do rádio, do caminho e do conteúdo.', papeis: 'Coordenador, roteador e nó final, com um exercício de desligar roteadores.',
     enderecos: 'O endereço que nunca muda, o que muda e o nome da rede.', canais: 'Como ficar longe do Wi-Fi e montar o comando SC.',
-    formacao: 'O coordenador cria a rede e os nós pedem para entrar. O que fazer quando não entram.', rotas: 'Como a mensagem acha o caminho e como saber se chegou.', sono: 'Como a pilha dura anos e uma calculadora de SP e SN.', seguranca: 'As chaves da rede e uma receita para fechar a entrada.',
+    formacao: 'O coordenador cria a rede e os nós pedem para entrar. O que fazer quando não entram.', rotas: 'Como a mensagem acha o caminho, como saber se chegou e o que o sinal em dBm diz.', sono: 'Como a pilha dura anos e uma calculadora de SP e SN.', seguranca: 'As chaves da rede e uma receita para fechar a entrada.',
     modulos: 'As diferenças entre as gerações e o que conferir na troca.', modos: 'As duas formas de conversar pela serial, e por que o gateway usa API.',
-    frame: 'Um frame da BEESP MF lido passo a passo, com os quatro sensores.', mascaras: 'Como saber quais sensores e botões vieram no frame.', entradas: 'Configurar os pinos, receber leituras e acionar saídas.',
-    iotbase: 'Conceito, camadas e computação de borda, com os produtos da SiriNEO.', micropython: 'Um programa dentro do próprio rádio.', iot: 'O caminho completo da leitura: nó, gateway, token e plataforma.', mqtt: 'Como o MQTT funciona e como será a ligação com o gateway.', evolucao: 'O que há de novo e o que muda para a sua rede.', pratica: 'Seis experimentos com o gateway e a BEESP MF.',
+    frame: 'Um frame da BEESP MF lido passo a passo e dois frames reais da bancada.', mascaras: 'Como saber quais sensores, botões e relés vieram no frame.', entradas: 'Configurar os pinos, receber leituras, o estado periódico e acionar saídas.',
+    iotbase: 'Conceito, camadas e computação de borda, com os produtos da SiriNEO.', micropython: 'Um programa dentro do próprio rádio.', iot: 'A leitura do nó até a plataforma, e o comando da plataforma até o relé.', mqtt: 'Como o MQTT funciona e como será a ligação com o gateway.', evolucao: 'O que há de novo e o que muda para a sua rede.', pratica: 'Oito experimentos com o gateway e a BEESP MF.',
   };
 
   // ---------- capítulos ----------
@@ -381,6 +393,7 @@ window.TeoriaZigbee = (function () {
       <ul><li><strong>64 bits</strong>, no comando <code>ID</code>. É o que você configura. Com <code>ID=0</code>, o coordenador sorteia um, e os outros nós entram em qualquer rede aberta.</li>
       <li><strong>16 bits</strong>, lido em <code>OI</code>. Quem escolhe é o coordenador, e ele pode trocar se houver conflito com a rede vizinha.</li></ul>
       <p>Na Série 1, com 802.15.4, a regra era outra: o PAN ID tinha só 16 bits, e o endereço curto era escrito à mão em <code>MY</code> ${C('s1')}. Exemplos antigos que mandam configurar <code>MY</code> não valem para Zigbee.</p>
+      ${nota('<strong>Caso da nossa bancada.</strong> Um nó com quatro relés obedecia aos comandos, mas o estado dele nunca aparecia no gateway. O motivo: <code>DH</code> e <code>DL</code> guardavam o endereço de outro XBee, e as leituras iam para lá. Com <code>DH=0</code> e <code>DL=0</code>, passaram a chegar. Obedecer não prova que o destino está certo, porque a resposta de um comando sempre volta para quem perguntou. ' + ir('entradas', 'Ver o envio automático'))}
       ${pergunta('O endereço de 16 bits do meu nó mudou de um dia para o outro. É defeito?', 'Não. Ele saiu e entrou de novo na rede, por exemplo depois de faltar energia, e recebeu outro. O de 64 bits continua o mesmo.')}`],
 
     canais: ['Fundamentos', 'Canais e Wi-Fi', () => `
@@ -429,6 +442,7 @@ window.TeoriaZigbee = (function () {
         ['<code>23</code>', 'Achou a rede, mas ela está fechada.', 'Abrir a entrada com <code>CB2</code>.'],
         ['<code>AF</code>', 'A rede exige uma chave.', 'Conferir <code>EE</code> e <code>KY</code>.'],
         ['<code>FF</code>', 'Ainda está iniciando.', 'Esperar alguns segundos.']], T('zb3', 'p. 183'))}
+      ${nota('<strong>Caso da nossa bancada.</strong> Um nó respondia <code>AI=21</code> mesmo ao lado do gateway, e a pesquisa não achava ninguém. O coordenador estava <strong>sem antena</strong>. Antes de mexer na configuração, confira a antena dos dois rádios e se o módulo está bem encaixado no soquete.')}
       <p>Mudou <code>ID</code>, <code>SC</code>, <code>ZS</code> ou a segurança? O nó sai da rede e tenta de novo com os valores novos. Grave com <code>WR</code>, senão tudo volta ao que era na próxima queda de energia ${C('zb3|p. 88 e 89')}.</p>
       ${pergunta('Por que a rede some se eu trocar o módulo do coordenador por outro novo?', 'O módulo novo cria outra rede, com outro PAN ID de 16 bits. Em rede sem segurança dá para copiar OP, OI, CH e ZS do antigo para ID, II, SC e ZS do novo, com o antigo desligado. Com segurança ligada, esse atalho não serve.')}`],
 
@@ -452,6 +466,16 @@ window.TeoriaZigbee = (function () {
       ${nota('<strong>Link que só funciona para um lado.</strong> Um módulo PRO alcança longe, mas pode não ouvir a resposta de um módulo comum. Os roteadores trocam avisos periódicos para medir os dois sentidos e evitar esse caminho ' + C('zb3|p. 103 e 104') + '.')}
       <h2>Quanto cabe em uma mensagem</h2>
       <p>No XBee 3 em modo API, até 255 bytes para um destino e 84 bytes em broadcast. O módulo divide a mensagem grande em até cinco pedaços e remonta no destino ${C('zb3|p. 112')}.</p>
+      <h2>A força do sinal, em dBm</h2>
+      <p>O comando <code>DB</code> diz com que força chegou o último pacote. A resposta vem em hexadecimal e sem o sinal de menos: <code>50</code> vale 80, ou seja, −80 dBm ${C('zb3|p. 198')}. O número é sempre negativo, e quanto mais perto de zero, mais forte.</p>
+      <p>A tela ${irPara('dispositivos', 'Dispositivos')} lê esse valor de cada nó, a cada minuto, enquanto está aberta. As faixas abaixo foram escolhidas para este gateway. Não são uma norma.</p>
+      ${tab('Como o gateway classifica o sinal', ['Faixa', 'Na tela', 'Exemplo da bancada'], [
+        ['de 0 a −65 dBm', 'Forte', '−62 dBm (<code>DB=3E</code>)'], ['de −66 a −80 dBm', 'Bom', '−80 dBm (<code>DB=50</code>)'], ['de −81 a −90 dBm', 'Fraco', ''], ['abaixo de −90 dBm', 'Muito fraco', '']], T('zb3', 'p. 198'))}
+      <p>Dá para comparar os dois exemplos. Cada 10 dBm a menos significa dez vezes menos potência recebida. De −62 para −80 são 18 dBm, ou cerca de 63 vezes menos, e ainda assim os dois nós funcionavam.</p>
+      ${fig('O DB mede só o último salto', `<svg viewBox="0 0 700 132" role="img" aria-label="O nó passa por um roteador até o coordenador. O valor lido no nó é o do trecho entre ele e o roteador">
+        ${caixa(6, 40, 150, 52, 'Coordenador', 'gateway')}${caixa(276, 40, 150, 52, 'Roteador', 'repassa')}${caixa(544, 40, 150, 52, 'Nó', 'aqui se lê o DB')}
+        <path class="ln pont" d="M158 66H274"/><path class="via" d="M428 66H542"/><text class="c m" x="216" y="112">este trecho não aparece</text><text class="c" x="485" y="30">−62 dBm</text><text class="c m" x="485" y="112">só este é medido</text></svg>`, T('zb3', 'p. 198'))}
+      ${nota('<strong>Sinal forte não garante o caminho inteiro.</strong> Se a mensagem passa por um roteador, o valor é o do trecho entre o nó e esse roteador. O resto do caminho pode estar ruim ' + C('zb3|p. 198') + '.')}
       ${pergunta('Recebi 8B com entrega 21. O que houve?', 'O destino final não confirmou. Ele pode estar desligado, fora do alcance ou dormindo por mais tempo do que a mensagem espera.')}`],
 
     sono: ['A rede funcionando', 'Nós que dormem', () => `
@@ -548,7 +572,7 @@ window.TeoriaZigbee = (function () {
       ${pergunta('Em AP=1, digitei +++ e nada aconteceu. O módulo travou?', 'Provavelmente não. No firmware usado neste gateway, o +++ é ignorado em modo API. Configure por frames, como faz a tela Configurar XBee.')}`],
 
     p4: ['O frame por dentro', 'O frame por dentro', () => `
-      <p>Quando um botão da BEESP MF é apertado ou um sensor é lido, o que chega ao gateway não é "temperatura 25". Chega uma fila de bytes, chamada <strong>frame</strong>. Esta parte ensina a ler essa fila com calma, um pedaço por vez, até você olhar para os números e enxergar o sensor.</p>
+      <p>Quando um botão da BEESP MF é apertado ou um sensor é lido, o que chega ao gateway não é "temperatura 25". Chega uma fila de bytes, chamada <strong>frame</strong>. Esta parte ensina a ler essa fila com calma, um pedaço por vez, até você olhar para os números e enxergar o sensor. Os exemplos vêm da BEESP MF, e alguns foram capturados na bancada da SiriNEO.</p>
       ${fig('Do sensor à tela', trilho([['Sensor', 'temperatura, luz'], ['Contagem', '0 a 1023'], ['Frame', 'bytes no ar'], ['Gateway', 'abre e converte'], ['Tela', '25,0 °C']], 'Sensor, contagem, frame, gateway e tela'))}
       <p>São só três ideias, e cada capítulo cuida de uma. O <strong>frame</strong> é o envelope. A <strong>máscara de bits</strong> é a lista do que há dentro dele. A <strong>conversão</strong> transforma a contagem em volts, graus ou porcentagem ${C('zb3|p. 168 a 170 e 235')}.</p>
       ${sumario()}
@@ -582,11 +606,33 @@ window.TeoriaZigbee = (function () {
       ${tab('O que muda no frame de um botão', ['Bytes', 'Campo', 'Leitura'], [
         ['<code>0C 90</code>', 'Máscara digital', 'Os quatro botões estão nesta leitura: DIO11, DIO10, DIO7 e DIO4.'],
         ['<code>00</code>', 'Máscara analógica', 'Nenhum sensor. Não há valores analógicos no fim.'],
-        ['<code>0C 80</code>', 'Leitura digital', 'Só o DIO4 virou 0. Ele é o PB-3, e nesta placa apertado é nível baixo.'],
+        ['<code>0C 80</code>', 'Leitura digital', 'Só o DIO4 está em 0. Ele é o PB-3, e nesta placa apertado é nível baixo.'],
         ['<code>AC</code>', 'Checksum', 'Confere.']], T('zb3', 'p. 293 e 294'), T('beesp'))}
       <p>Compare <code>0C 90</code> com <code>0C 80</code>: a diferença é um único bit, o do botão apertado. O próximo capítulo mostra como achar esse bit. ${ir('mascaras', 'Ir para Máscaras de bits')}</p>
+      <h2>Frame real 1: quatro relés ligados</h2>
+      <p>Este frame chegou de um nó da bancada com quatro relés. O número de série foi trocado, e por isso o checksum também mudou:</p>
+      ${codigo('Frame dos quatro relés ligados', emHex(REAL.ligados))}
+      <p>A máscara é a mesma dos botões, <code>0C 90</code>. A diferença é que aqui os pinos estão configurados como <strong>saída</strong>. O XBee também lê os pinos de saída e conta em que estado eles estão ${C('zb3|p. 223')}. Se o relé HK2 for desligado, a leitura seguinte muda só em um bit:</p>
+      ${tab('O estado dos relés antes e depois de desligar o HK2', ['Leitura digital', 'HK1 (DIO11)', 'HK2 (DIO10)', 'HK3 (DIO7)', 'HK4 (DIO4)'], [
+        ['<code>0C 90</code>, antes', 'ligado', 'ligado', 'ligado', 'ligado'], ['<code>08 90</code>, depois', 'ligado', '<b>desligado</b>', 'ligado', 'ligado']], T('zb3', 'p. 294'), T('beesp'))}
+      ${nota('<strong>Mesmo pino, sentido contrário.</strong> Na BEESP MF, o relé e o botão dividem o pino. Na saída, 1 é relé ligado. Na entrada, 1 é botão solto. O frame <code>92</code> não diz se o pino é entrada ou saída, e por isso o gateway lê antes a configuração do nó. Repare também que a ordem não é igual: o DIO7 é o relé HK3 e o botão PB-4, e o DIO4 é o relé HK4 e o botão PB-3.')}
+      <h2>Frame real 2: um sensor parado no máximo</h2>
+      <p>Outro nó da bancada enviou os quatro canais analógicos:</p>
+      ${codigo('Frame com os quatro canais analógicos', emHex(REAL.ana))}
+      ${tab('Leitura dos quatro canais do frame real', ['Canal e sensor', 'Bytes', 'Contagem', 'O que dizer'], [
+        ['AD0, potenciômetro 2', '<code>03 04</code>', '3 × 256 + 4 = <b>772</b>', '75,5 % do giro'],
+        ['AD1, potenciômetro 1', '<code>00 45</code>', '0 × 256 + 69 = <b>69</b>', '6,7 % do giro'],
+        ['AD2, luz (LDR)', '<code>03 FF</code>', '3 × 256 + 255 = <b>1023</b>', 'No máximo. A conta dá luz de 0 %, mas é preciso desconfiar.'],
+        ['AD3, temperatura (TMP36)', '<code>01 1A</code>', '1 × 256 + 26 = <b>282</b>', 'Depende da referência, veja abaixo.']], T('zb3', 'p. 168 a 170'), T('beesp'))}
+      <p><strong>Contagem 1023</strong> quer dizer "daqui para cima não consigo medir". Pode ser escuro de verdade, mas também jumper fora do lugar, sensor desligado ou tensão acima da referência. Faça um teste: ilumine o LDR. Se o número não se mexer, confira o jumper e o <code>AV</code>.</p>
+      <p><strong>Contagem 282</strong> só vira temperatura quando se sabe a referência do nó. Veja a mesma contagem com quatro referências:</p>
+      ${tab('A contagem 282 com cada referência', ['Referência', 'Tensão', 'Temperatura', 'Faz sentido?'], [
+        ['Série 2, 1200 mV', '330,8 mV', '−16,9 °C', 'Não'], ['XBee 3 com <code>AV=0</code>, 1250 mV', '344,6 mV', '−15,5 °C', 'Não'],
+        ['XBee 3 com <code>AV=1</code>, 2500 mV', '689,1 mV', '18,9 °C', 'Possível'], ['XBee 3 com <code>AV=2</code>, alimentação de 3000 mV', '827,0 mV', '<b>32,7 °C</b>', '<b>Sim</b>']], T('zb3', 'p. 168'))}
+      <p>Isso aconteceu na bancada: o <code>AV</code> foi mudado para 2, o programa continuou usando 1200 mV, e a tela caiu de 32 °C para −17 °C. O sensor estava bom. Com <code>AV=2</code> a referência é a alimentação do módulo, que se lê com o comando <code>%V</code>. Hoje o gateway lê os dois valores e faz a conta certa.</p>
+      ${nota('<strong>O valor do PWM não vem no frame 92.</strong> Ele traz só estados digitais e contagens analógicas ' + C('zb3|p. 293 a 295') + '. Para saber o brilho de um LED, o gateway pergunta o <code>M0</code> ou o <code>M1</code> ao nó.')}
       <h2>Abra um frame seu</h2>
-      <p>Escolha um exemplo ou cole um frame copiado do ${irPara('console', 'Console')}. Clique em um grupo de bytes para achar a linha dele. Troque um dígito e veja o checksum acusar.</p>
+      <p>Escolha um exemplo ou copie um frame do <strong>Terminal</strong>, no rodapé do painel. Lá cada dispositivo tem uma cor fixa, o nome aparece antes do frame e os valores já lidos ficam à direita. Clique na linha, depois em <strong>Copiar</strong>, e cole aqui para conferir. O ${irPara('console', 'Console')} também serve. Clique em um grupo de bytes para achar a linha dele. Troque um dígito e veja o checksum acusar.</p>
       <div class="card"><div class="tz-controles"><label class="campo" style="flex:1 1 260px">Exemplo<select data-tz-exemplo style="width:100%"><option value="">Frame digitado</option>${EX.map(([n, b], i) => `<option value="${i}" ${emHex(b) === E.frame ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="campo">Referência do módulo<select data-tz-vref>${opVref()}</select></label>${campoVdd()}</div>
         <label class="campo">Frame em hexadecimal<textarea class="tz-frame-in" data-tz-frame spellcheck="false" autocomplete="off">${esc(E.frame)}</textarea></label>${vivo('frame')}</div>
@@ -626,6 +672,8 @@ window.TeoriaZigbee = (function () {
       ${tab('Máscara 0C90 e leitura 0C80, bit a bit', ['', 'PB-1 (DIO11)', 'PB-2 (DIO10)', 'PB-4 (DIO7)', 'PB-3 (DIO4)'], [
         ['Máscara <code>0C90</code>', '1', '1', '1', '1'], ['Leitura <code>0C80</code>', '1', '1', '1', '<b>0</b>'], ['O que quer dizer', 'solto', 'solto', 'solto', '<b>apertado</b>']], T('beesp'))}
       <p>Os outros pinos também aparecem como 0 na leitura, mas não querem dizer nada, porque a máscara deles é 0 ${C('zb3|p. 294')}.</p>
+      <h2>A mesma ficha serve para os relés</h2>
+      <p>Troque os botões por relés e a máscara continua <code>0C90</code>, porque os pinos são os mesmos. Só o significado muda: em um pino de saída, 1 é ligado. Com o HK2 desligado, a leitura <code>0C90</code> vira <code>0890</code>: o segundo dígito passa de C (8 + 4) para 8. O peso 4 some, e ele é o DIO10, o relé HK2. ${ir('frame', 'Ver o frame completo')}</p>
       <h2>Monte a sua máscara</h2>
       <p>Clique nos bits e veja o número mudar. Comece pela máscara analógica: desligue o AD1 e confira se aparece <code>0D</code>.</p>
       <div class="card">${vivo('bits')}</div>
@@ -640,12 +688,24 @@ window.TeoriaZigbee = (function () {
     entradas: ['O frame por dentro', 'Sensores, botões e saídas', () => `
       <p>Um XBee lê sensores e aciona cargas sem microcontrolador. Cada pino tem um comando com o seu nome, e o número diz a função ${C('zb3|p. 167', 'faludi|cap. 4')}.</p>
       ${tab('Funções de um pino', ['Valor', 'Função', 'Na BEESP MF'], [['<code>0</code>', 'Desligado', ''], ['<code>2</code>', 'Entrada analógica em D0 a D3, ou PWM em P0 e P1', 'Potenciômetros, luz e temperatura'], ['<code>3</code>', 'Entrada digital', 'Botões PB-1 a PB-4'], ['<code>4</code>', 'Saída em nível baixo', 'LED ou relé desligado'], ['<code>5</code>', 'Saída em nível alto', 'LED ou relé ligado']], T('zb3', 'p. 167'), T('beesp'))}
+      <p>Quatro pinos da placa são divididos entre um relé e um botão. Cada pino faz uma coisa por vez, a que estiver configurada:</p>
+      ${tab('Pinos divididos entre relé e botão', ['Pino', 'Comando', 'Como saída', 'Como entrada', 'Como PWM'], [
+        ['DIO11', '<code>P1</code>', 'Relé HK1', 'Botão PB-1', 'PWM1, valor em <code>M1</code>'], ['DIO10', '<code>P0</code>', 'Relé HK2', 'Botão PB-2', 'PWM0, valor em <code>M0</code>'], ['DIO7', '<code>D7</code>', 'Relé HK3', 'Botão PB-4', 'Não tem'], ['DIO4', '<code>D4</code>', 'Relé HK4', 'Botão PB-3', 'Não tem']], T('zb3', 'p. 167'), T('beesp'))}
       <h2>Três formas de receber uma leitura</h2>
       ${tab('Três formas de receber uma leitura', ['Comando', 'Quando o nó envia', 'Bom para'], [
         ['<code>IR</code>', 'De tempos em tempos. Em milissegundos, de <code>32</code> (50 ms) a <code>FFFF</code>. Zero desliga.', 'Temperatura, umidade, nível'],
         ['<code>IC</code>', 'Na hora em que um pino digital muda.', 'Botões, portas, alarmes'],
         ['<code>IS</code>', 'Quando alguém pede.', 'Teste e leitura sob demanda']], T('zb3', 'p. 168 a 173 e 223'))}
-      <p>As três podem ser usadas juntas. As leituras de <code>IR</code> e <code>IC</code> vão para o endereço em <code>DH</code> e <code>DL</code> ${C('zb3|p. 168 a 173 e 223')}.</p>
+      <p>As três podem ser usadas juntas. As leituras de <code>IR</code> e <code>IC</code> vão para o endereço em <code>DH</code> e <code>DL</code> ${C('zb3|p. 168 a 173 e 223')}. O gateway também usa o <code>IS</code> por conta própria: depois de acionar uma saída, ele pede uma leitura para confirmar como o nó ficou.</p>
+      <h2>O IR como aviso periódico de estado</h2>
+      <p>O <code>IR</code> não serve só para sensores. Ele envia também o estado das saídas, desde que o pino esteja em <code>4</code> ou <code>5</code> ${C('zb3|p. 223')}. Um nó que só tem relés, com <code>IR</code> ligado, conta sozinho, de tempos em tempos, quais estão ligados. Assim a tela se corrige mesmo que alguém acione o relé por outro caminho.</p>
+      <p>O valor é escrito em <strong>hexadecimal</strong> e em <strong>milissegundos</strong>. Para achar, multiplique os segundos por 1000 e converta:</p>
+      ${tab('Valores prontos para o comando IR', ['Tempo', 'Em milissegundos', 'O que escrever', 'Uso'], [
+        ['1 segundo', '1000', '<code>3E8</code>', 'Teste na bancada'], ['3 segundos', '3000', '<code>BB8</code>', 'Teste na bancada'], ['30 segundos', '30000', '<code>7530</code>', 'Estado de relés'], ['60 segundos', '60000', '<code>EA60</code>', 'Temperatura'], ['65,5 segundos', '65535', '<code>FFFF</code>', 'O maior valor possível']], T('zb3', 'p. 223'))}
+      ${nota('<strong>Escrever 30 não dá 30 segundos.</strong> <code>30</code> em hexadecimal é 48 em decimal, menos que o mínimo de 50 ms. E um valor muito curto enche o rádio e a internet: a cada 3 segundos são 28.800 leituras por dia, e a cada 30 segundos, 2.880.')}
+      <h2>O nó obedece, mas a leitura não chega</h2>
+      <p>Foi o caso do nó de relés da nossa bancada. Confira nesta ordem:</p>
+      <ol><li><code>DH</code> e <code>DL</code> do nó devem estar em <code>0</code>, que é o coordenador. No caso real, apontavam para outro XBee.</li><li><code>IR</code> diferente de 0, para o envio periódico, ou <code>IC</code> com os pinos que devem avisar.</li><li>Pinos em <code>2</code> (analógico), <code>3</code>, <code>4</code> ou <code>5</code>. Um pino em 0 não entra na leitura.</li><li><code>WR</code> no fim, para não perder tudo na próxima queda de energia.</li></ol>
       <p>${irPara('config', 'Pinos da BEESP MF')} ${irPara('xbee', 'Configurar XBee')} ${irPara('entrada', 'Ver os botões')} ${irPara('saida', 'Acionar as saídas')}</p>
       <h2>Da contagem à tensão</h2>
       <p>O conversor tem 10 bits. Ele divide a referência em 1023 degraus e devolve a contagem. A referência depende do módulo, e trocar uma pela outra é o erro mais comum ${C('zb3|p. 168', 'mascara')}.</p>
@@ -666,6 +726,7 @@ window.TeoriaZigbee = (function () {
       ${tab('O que permanece e o que mudou', ['Assunto', 'Antes', 'Agora'], [
         ['Rádio, papéis e endereços', 'Base do Zigbee', 'Iguais. As Partes 1 e 2 continuam valendo.'],
         ['Destino da leitura', 'Um programa no PC', 'Um gateway e uma plataforma na internet.'],
+        ['Acionar à distância', 'Um botão no mesmo prédio', 'Um clique na plataforma, com confirmação de volta. ' + ir('iot', 'Ver como')],
         ['Inteligência do nó', 'Um Arduino ao lado do rádio', 'Um programa em MicroPython dentro do XBee 3 ' + C('mpy', 'blog') + '.'],
         ['Segurança', 'Quase sempre desligada', 'Obrigatória, no rádio e na internet.']], T('faludi'), T('rogercom'))}`],
 
@@ -725,7 +786,7 @@ while True:
       ${pergunta('Preciso avisar só quando a temperatura passar de 30 °C. IC resolve?', 'Não, o IC só vê mudança em pino digital. Este é um bom caso para MicroPython: leia sempre e transmita só quando passar do limite.')}`],
 
     iot: ['XBee na era do IoT', 'Do rádio à nuvem', () => `
-      <p>Este capítulo acompanha uma leitura de temperatura desde o sensor da BEESP MF até o painel da SiriNEO Things. Tudo o que está marcado como <strong>hoje</strong> é o que o programa deste gateway faz agora. O que ainda será feito está separado, no fim.</p>
+      <p>Este capítulo segue dois caminhos. Na ida, uma leitura sai do sensor da BEESP MF e chega ao painel da SiriNEO Things. Na volta, um clique na plataforma liga um relé na placa. Tudo aqui é o que o programa deste gateway faz <strong>hoje</strong>. O que ainda falta está separado, no fim.</p>
       ${fig('O caminho de uma leitura até a nuvem', `<svg viewBox="0 0 700 290" role="img" aria-label="O nó XBee envia por Zigbee ao coordenador, que entrega ao gateway pela serial. O gateway guarda na fila e envia por HTTPS à plataforma, que confere o token, grava no banco e mostra no painel">
         ${SETA}<text class="m" x="6" y="16">No local da instalação</text>
         ${caixa(6, 26, 150, 60, 'BEESP MF', 'nó XBee, sensores')}${caixa(236, 26, 150, 60, 'Coordenador', 'XBee da placa')}${caixa(466, 26, 226, 60, 'Gateway GongoMESH', 'Raspberry Pi')}
@@ -778,8 +839,17 @@ while True:
   "zigbee_ieee": "0013A20040000001",
   "nome": "SalaTemp",
   "pan_id": "2026",
-  "temperature": 25.0
+  "temperature": 25.0,
+  "luminosity_pct": 70.0,
+  "pot1_pct": 75.0,
+  "pot2_pct": 50.0
 }`)}
+      <p>São os mesmos quatro sensores do capítulo do frame. O nome dos campos fica em inglês, e cada um só aparece quando há leitura:</p>
+      ${tab('Campos que a BEESP MF envia à plataforma', ['Campo', 'O que é', 'Valor'], [
+        ['<code>temperature</code>', 'Temperatura', 'graus Celsius'], ['<code>luminosity_pct</code>', 'Luz', '0 a 100, relativo. Não é lux.'], ['<code>pot1_pct</code> e <code>pot2_pct</code>', 'Potenciômetros', '0 a 100'],
+        ['<code>relay1</code> a <code>relay4</code>', 'Relés HK1 a HK4', '1 ligado, 0 desligado'], ['<code>button1</code> a <code>button4</code>', 'Botões PB-1 a PB-4', '1 apertado, 0 solto']])}
+      <p>Dois detalhes evitam confusão. No campo do botão, 1 é apertado: o gateway já inverteu o nível baixo do pino. E um mesmo pino envia o relé <strong>ou</strong> o botão, nunca os dois. Botão apertado e relé acionado seguem na hora, sem esperar o próximo envio periódico.</p>
+      <p>Em Administração, Opções avançadas, a opção <strong>Campos novos da telemetria</strong> acrescenta a hora exata em que o frame chegou (<code>ts_ms</code>), um número de ordem para a plataforma descartar repetidas (<code>seq</code>), o motivo do envio (<code>origem</code>), o modo de cada pino e o valor do PWM. Ela pode ser ligada em um nó só, para testar.</p>
       <p>${ir('frame', 'Rever como o frame é lido')}</p>
       <h2>E se a internet cair?</h2>
       <p>Toda leitura é gravada em uma fila no disco antes de sair, e só é apagada quando a plataforma confirma. A fila guarda até 5.000 mensagens e não se perde se faltar energia. A mensagem que sai com mais de 30 segundos de atraso leva também a hora em que foi medida, no campo <code>medido_em</code>.</p>
@@ -792,20 +862,54 @@ while True:
         ['Nenhuma', 'Sem internet', 'Segura a fila inteira e tenta de novo em até 1 minuto.']])}
       <h2>O gateway também avisa que está vivo</h2>
       <p>A cada 60 segundos o GongoMESH envia um sinal de vida com o token dele, o tempo ligado e quantas mensagens esperam na fila. Assim dá para separar dois problemas: se o sinal do gateway chega e o do sensor não, o defeito está na rede Zigbee ou no nó. Se nenhum chega, olhe a internet ou a energia do gateway.</p>
+      <h2>Da nuvem até o relé</h2>
+      <p>Um clique na plataforma faz o caminho contrário. A plataforma não consegue chamar o gateway, porque ele fica atrás do roteador da internet do local. Então é o gateway que pergunta, a cada segundo: "há algum comando para mim?".</p>
+      ${fig('Um comando da plataforma até o relé e a confirmação', `<svg viewBox="0 0 700 420" role="img" aria-label="O gateway pergunta à plataforma se há comando, recebe ligar o relé 2, envia o frame 17 ao nó, recebe o 97, lê o pino de volta e confirma à plataforma">
+        ${SETA}${caixa(6, 6, 170, 48, 'SiriNEO Things', 'plataforma')}${caixa(265, 6, 170, 48, 'GongoMESH', 'gateway')}${caixa(524, 6, 170, 48, 'Nó com relés', 'XBee')}
+        <path class="ln pont" d="M91 54V414M350 54V414M609 54V414"/>
+        ${seta(344, 98, 97, 98)}<text class="c" x="220" y="90">1. "Há comando?"</text><text class="c m" x="220" y="114">a cada 1 segundo</text>
+        ${seta(97, 150, 344, 150)}<text class="c" x="220" y="142">2. "relay2 = 1"</text><text class="c m" x="220" y="166">com prazo de validade</text>
+        ${seta(356, 202, 603, 202)}<text class="c" x="480" y="194">3. frame 17: P0 = 5</text><text class="c m" x="480" y="218">comando AT remoto</text>
+        ${seta(603, 254, 356, 254)}<text class="c" x="480" y="246">4. frame 97: OK</text>
+        ${seta(356, 306, 603, 306)}<text class="c" x="480" y="298">5. "Como ficou o P0?"</text>
+        ${seta(603, 346, 356, 346)}<text class="c" x="480" y="338">6. "5, ligado"</text>
+        ${seta(344, 392, 97, 392)}<text class="c" x="220" y="384">7. "Feito, estado 1"</text><text class="c m" x="220" y="408">confirmação</text></svg>`)}
+      <p>Este caminho já funcionou com o relé HK2 de uma placa real. No rádio, desligar esse relé fica assim, com um endereço fictício:</p>
+      ${codigo('Frames para desligar o relé HK2', 'Enviado:   ' + emHex(REAL.manda) + '\nRecebido:  ' + emHex(REAL.ok))}
+      <p><code>50 30</code> são as letras P e 0, o pino do HK2. O valor <code>04</code> desliga, e <code>05</code> ligaria. No <code>97</code>, o <code>00</code> depois de P0 é "OK". Os dois frames estão nos exemplos do leitor. ${ir('frame', 'Abrir o leitor de frames')}</p>
+      ${tab('O que a plataforma pode acionar', ['Saída', 'Pino na BEESP MF', 'Valor'], [
+        ['<code>relay1</code> a <code>relay4</code>', '<code>P1</code>, <code>P0</code>, <code>D7</code> e <code>D4</code>', '0 ou 1'], ['<code>pwm0</code> e <code>pwm1</code>', '<code>P0</code> e <code>P1</code>, em modo PWM', '0 a 100'], ['<code>rgb_r</code> e <code>rgb_g</code>', '<code>D8</code> e <code>P2</code>', '0 ou 1']], T('beesp'))}
+      <h2>Quatro cuidados com um comando à distância</h2>
+      <ul><li><strong>Validade.</strong> Um comando atrasado não é executado. Ninguém quer um portão abrindo dez minutos depois do clique.</li>
+      <li><strong>Uma vez só.</strong> O gateway anota em disco o que já executou. Se o mesmo comando voltar, ele repete a confirmação, e não o acionamento.</li>
+      <li><strong>O último vale.</strong> Se chegarem dois comandos para a mesma saída antes de o primeiro sair da fila, só o mais novo é executado.</li>
+      <li><strong>Valor certo, não "inverter".</strong> O comando diz ligar ou desligar. Se ele chegar em dobro, o resultado é o mesmo.</li></ul>
+      ${tab('Respostas do gateway quando o comando não é executado', ['Motivo', 'O que houve', 'O que fazer'], [
+        ['<code>pino_em_outro_modo</code>', 'O pino está como botão, PWM ou desligado.', 'Pôr o pino como saída em Pinos da BEESP MF.'],
+        ['<code>timeout_radio</code>', 'O nó não respondeu em 5 segundos, nem na segunda tentativa.', 'Ver se o nó está ligado e com sinal. Ele pode ter executado, e só a resposta ter se perdido.'],
+        ['<code>erro_radio</code>', 'O rádio não conseguiu entregar.', 'Conferir a rede e o coordenador.'],
+        ['<code>no_desconhecido</code>', 'O nó não está cadastrado neste gateway.', 'Cadastrar em Administração.'],
+        ['<code>expirado</code>', 'O prazo acabou antes.', 'Enviar de novo.'],
+        ['<code>substituido</code>', 'Chegou um comando mais novo para a mesma saída.', 'Nada.']])}
+      ${nota('<strong>O gateway confirma o pino, não a carga.</strong> O valor lido de volta é o do pino do XBee. Se o relé estiver sem alimentação ou com o contato gasto, o pino diz "ligado" e a lâmpada continua apagada. Quando isso for crítico, use um sensor na própria carga.')}
+      <p>Os comandos vêm <strong>desligados</strong>. Para usar, abra ${irPara('admin', 'Administração')}, depois Opções avançadas, <strong>Comandos da SiriNEO Things</strong>, e ponha <strong>Receber comandos</strong> em Ligado. O nó precisa estar cadastrado, com o pino como saída.</p>
       <h2>O que funciona hoje e o que falta</h2>
       ${tab('Situação da integração nesta versão do gateway', ['Item', 'Hoje', 'Falta fazer'], [
         ['Temperatura', 'Vai para a nuvem.', 'Nada.'],
         ['Umidade', 'Vai, se houver um sensor analógico e o canal for informado no cadastro.', 'Nada.'],
         ['Tensão do nó', 'Vai, se o nó enviar essa medida.', 'Nada.'],
         ['Texto enviado por MicroPython', 'Vai no campo <code>texto</code>.', 'Separar em campos com nome.'],
-        ['Potenciômetros e luz', 'Aparecem só nas telas do gateway.', 'Incluir no pacote.'],
-        ['Botões da BEESP MF', 'Aparecem só nas telas do gateway.', 'Enviar um evento a cada mudança.'],
-        ['Força do sinal (RSSI)', 'Não é enviada.', 'Ler de cada nó e incluir no pacote.'],
-        ['Comando da nuvem para o relé', 'Não existe.', 'Criar o caminho de volta, com confirmação.'],
+        ['Luz e potenciômetros', 'Vão, em porcentagem.', 'Nada.'],
+        ['Botões da BEESP MF', 'Vão na hora em que mudam.', 'Nada.'],
+        ['Relés', 'O estado vai no envio periódico e logo depois de cada acionamento.', 'Nada.'],
+        ['Comando da nuvem', 'Aciona relés, PWM e LED RGB (vermelho e verde), com confirmação. Vem desligado.', 'O azul do RGB, que ainda não tem pino definido.'],
+        ['PWM e modo dos pinos', 'Vão, com os campos novos ligados.', 'Nada.'],
+        ['Força do sinal', 'Aparece na tela Dispositivos.', 'Incluir no pacote enviado à plataforma.'],
         ['MQTT', 'O gateway usa HTTPS.', 'Ligar o envio por MQTT. ' + ir('mqtt', 'Ver como será')]])}
       <h2>Segurança de ponta a ponta</h2>
       <p>Três cuidados básicos para produtos conectados são não usar senha padrão, guardar bem os segredos e proteger a comunicação ${C('etsi|p. 13, 18 e 19')}. Aqui eles viram uma lista curta:</p>
-      <ul><li><strong>No ar:</strong> ligue a criptografia do Zigbee e feche a entrada da rede. ${ir('seguranca', 'Ver como')}</li><li><strong>Na internet:</strong> o envio já usa HTTPS, que cifra o pacote com o token dentro.</li><li><strong>No gateway:</strong> use uma senha forte e não abra o painel para a internet.</li><li><strong>No cadastro:</strong> um token para cada nó. Se um vazar, só ele precisa ser trocado.</li></ul>
+      <ul><li><strong>No ar:</strong> ligue a criptografia do Zigbee e feche a entrada da rede. ${ir('seguranca', 'Ver como')}</li><li><strong>Na internet:</strong> o envio já usa HTTPS, que cifra o pacote com o token dentro.</li><li><strong>No gateway:</strong> use uma senha forte e não abra o painel para a internet.</li><li><strong>Nos comandos:</strong> deixe ligado só se for usar. Quem entra na conta da plataforma passa a poder acionar os relés.</li><li><strong>No cadastro:</strong> um token para cada nó. Se um vazar, só ele precisa ser trocado.</li></ul>
+      ${pergunta('Cliquei em ligar na plataforma e o relé não ligou. Por onde começo?', 'Pelo motivo que o gateway respondeu. Ele aparece em Administração, Opções avançadas, Eventos. Se não houver nenhum registro, o comando não chegou: confira se Receber comandos está ligado e se há internet. Se aparecer pino_em_outro_modo, o pino não está como saída.')}
       ${pergunta('A temperatura aparece na tela do gateway, mas não na plataforma. O que conferir?', 'Primeiro, se o nó está cadastrado em Administração com o token do dispositivo, e não com o do gateway. Depois, clique em Testar envio e veja a resposta. Se for 401, o token está errado. Se não houver resposta, falta internet no gateway.')}
       ${pergunta('Troquei o XBee da placa por outro. Por que parou de chegar na nuvem?', 'O cadastro liga o token ao endereço de 64 bits, e o rádio novo tem outro endereço. Cadastre o rádio novo com o mesmo token e exclua o antigo.')}`],
 
@@ -838,10 +942,10 @@ while True:
       ${tab('Comparação dos dois caminhos', ['', 'HTTPS (hoje)', 'MQTT (próxima etapa)'], [
         ['Conexão', 'Abre, envia, recebe a resposta e fecha.', 'Fica aberta, e cada mensagem é pequena.'],
         ['Resposta', 'Vem na hora, com o código do erro.', 'O broker só confirma que recebeu. Token errado aparece como conexão recusada.'],
-        ['Comando da nuvem para o nó', 'O gateway teria de perguntar toda hora.', 'Chega na hora, pela conexão aberta.'],
+        ['Comando da nuvem para o nó', 'Funciona hoje: o gateway pergunta a cada segundo.', 'Chega na hora, pela conexão aberta.'],
         ['Rede da empresa', 'Quase sempre liberado.', 'Pode precisar liberar a porta no firewall.'],
         ['Melhor para', 'Poucas leituras por minuto', 'Muitos nós, leituras frequentes e comandos']])}
-      <p>Em um teste com XBee, Raspberry Pi e o broker Mosquitto, o MQTT deu cerca de 22% mais vida à bateria que o HTTP e gerou menos tráfego ${C('ribeiro|p. 35')}. O resultado vale para aquele cenário. Aqui o ganho de bateria não se aplica ao sensor, porque quem fala com a internet é o gateway, ligado na tomada. O ganho será na rapidez e nos comandos que chegam da nuvem.</p>
+      <p>Em um teste com XBee, Raspberry Pi e o broker Mosquitto, o MQTT deu cerca de 22% mais vida à bateria que o HTTP e gerou menos tráfego ${C('ribeiro|p. 35')}. O resultado vale para aquele cenário. Aqui o ganho de bateria não se aplica ao sensor, porque quem fala com a internet é o gateway, ligado na tomada. O ganho será na rapidez e em não precisar mais perguntar a cada segundo se há comando.</p>
       <h2>Como será no GongoMESH</h2>
       <ol><li>A leitura chega e é convertida, igual a hoje.</li><li>O pacote entra na mesma fila em disco, para não se perder.</li><li>O gateway mantém uma conexão cifrada com o broker.</li><li>Cada leitura é publicada no tópico do dispositivo, com QoS 1.</li><li>Só depois da confirmação do broker ela sai da fila.</li><li>Se o MQTT não conectar, o envio por HTTPS continua como reserva.</li></ol>
       <p>O trecho abaixo mostra a publicação em Python. É um exemplo para estudo e <strong>não faz parte do gateway atual</strong>. O endereço, a porta e a senha são informados pela plataforma:</p>
@@ -871,8 +975,8 @@ cliente.loop_stop()`)}
         ['Endereço e porta do broker', 'O gateway precisa saber onde conectar.', 'Confirmar os valores de produção na plataforma.'],
         ['Conexão cifrada (TLS)', 'O token viaja na conexão e no tópico. Sem TLS, quem escuta a rede o lê.', 'Usar MQTT só com TLS.'],
         ['Um gateway, muitos nós', 'Cada credencial só publica no próprio tópico. Com dez nós, seriam dez conexões.', 'Criar uma permissão para o gateway publicar pelos nós cadastrados nele.'],
-        ['Mensagem em dobro', 'O QoS 1 pode repetir.', 'Enviar a hora da medida e ignorar a repetida na plataforma.'],
-        ['Comando da nuvem', 'Acionar um relé à distância exige confirmação.', 'Criar um tópico de descida e responder com o resultado do frame <code>97</code>.']])}
+        ['Mensagem em dobro', 'O QoS 1 pode repetir.', 'Usar o número de ordem <code>seq</code>, que o gateway já sabe enviar, para a plataforma ignorar a repetida.'],
+        ['Comando da nuvem', 'Hoje ele já funciona por HTTPS, com validade e confirmação.', 'Criar um tópico de descida e manter as mesmas regras do capítulo anterior.']])}
       ${nota('Existem projetos abertos em que o gateway já entrega o Zigbee em MQTT, com um broker local que guarda as mensagens quando a rede cai ' + C('madsen') + '. O caminho do GongoMESH é o mesmo, com o destino sendo a SiriNEO Things.')}
       ${pergunta('O XBee vai falar MQTT?', 'Não. O XBee Zigbee continua enviando frames pelo rádio. Quem fala MQTT é o gateway. Só os módulos XBee com internet própria, como os celulares, usam MQTT direto ' + C('mpy|p. 76') + '.')}
       ${pergunta('Dois sensores podem usar o mesmo token?', 'Não devem. As leituras dos dois se misturariam em um dispositivo só, e não daria para saber qual enviou.')}`],
@@ -895,26 +999,28 @@ cliente.loop_stop()`)}
       ${pergunta('Preciso trocar meus XBee 3 por causa do Zigbee 4.0?', 'Não. O Zigbee 4.0 foi anunciado como compatível com o 3.0, e os aparelhos já instalados continuam na rede.')}`],
 
     pratica: ['XBee na era do IoT', 'Roteiro de laboratório', () => `
-      <p>Seis práticas, da mais simples à mais completa, com o gateway e uma placa BEESP MF. A coluna da direita indica o experimento equivalente entre os 22 do manual de laboratório de ${T('titus')}.</p>
+      <p>Oito práticas, da mais simples à mais completa, com o gateway e uma placa BEESP MF. A coluna da direita indica o experimento equivalente entre os 22 do manual de laboratório de ${T('titus')}.</p>
       ${tab('Práticas com o gateway e a BEESP MF', ['Prática', 'O que fazer', 'O que observar', 'Titus (2012)'], [
         ['1. Achar os nós', 'Pesquise a rede e abra o Terminal.<br>' + irPara('dispositivos', 'Dispositivos'), 'O frame <code>08</code> que sai e um <code>88</code> por nó. Cole um deles no capítulo Leia um frame byte a byte.', 'Exp. 18'],
         ['2. Acionar um LED', 'Ponha o pino como saída e ligue.<br>' + irPara('saida', 'Saída digital'), 'O <code>17</code> com valor <code>05</code> e o <code>97</code> com resultado <code>00</code>.', 'Exp. 4 e 12'],
         ['3. Botão que avisa', 'Ponha o pino como entrada e aperte.<br>' + irPara('entrada', 'Entrada digital'), 'Um <code>92</code> ao apertar e outro ao soltar. Pressionado é nível baixo.', 'Exp. 7'],
         ['4. Ler um sensor', 'Gire o potenciômetro.<br>' + irPara('analogica', 'Leitura analógica'), 'A contagem no frame e a tensão na tela. Refaça a conta à mão.', 'Exp. 5 e 8'],
         ['5. Brilho por PWM', 'Só com XBee 3, sem os jumpers J2 e J3.<br>' + irPara('pwm', 'Saída PWM'), 'O <code>M0</code> de <code>0</code> a <code>3FF</code>.', 'Exp. 13'],
-        ['6. Nó a pilha', 'Calcule <code>SP</code> e <code>SN</code> no capítulo Nós que dormem.', 'O tempo entre leituras e a demora de um comando até o nó acordar.', 'Exp. 9 e 22']], T('titus'))}
+        ['6. Nó a pilha', 'Calcule <code>SP</code> e <code>SN</code> no capítulo Nós que dormem.', 'O tempo entre leituras e a demora de um comando até o nó acordar.', 'Exp. 9 e 22'],
+        ['7. Estado periódico', 'Em um nó com relés, grave <code>IR=7530</code>, <code>DH=0</code> e <code>DL=0</code>.<br>' + irPara('xbee', 'Configurar XBee'), 'Um <code>92</code> a cada 30 segundos no Terminal. Ligue um relé e compare a leitura digital.', 'Não há'],
+        ['8. Relé pela nuvem', 'Ligue Receber comandos e acione pela plataforma.<br>' + irPara('admin', 'Administração'), 'O <code>17</code>, o <code>97</code> e a confirmação na plataforma. Repita com o pino como entrada e veja a recusa.', 'Não há']], T('titus'))}
       ${nota('Os experimentos de Titus (2012) usam a <strong>Série 1</strong>. A eletrônica e o raciocínio valem, mas os frames de leitura, os endereços e parte dos comandos são outros. Siga a coluna do meio para o que aparece no Zigbee.')}
       <p>Para seguir com Arduino, há montagens de campainha sem fio, sensor de luz e rede completa de sensores com a Série 2 ${C('faludi|cap. 3 a 5')}. Há também exemplos em Python para o PC ${C('kurniawan')} e receitas curtas para a Série 1 ${C('foster')}.</p>
       <h2>Quando não funciona</h2>
-      <ol><li>Leia o <code>AI</code>. Diferente de 0, o problema é entrar na rede.</li><li>Confira <code>ID</code>, <code>SC</code>, <code>ZS</code>, <code>EE</code> e <code>KY</code> nos dois lados.</li><li>Confira <code>DH</code> e <code>DL</code> do nó: com zero, ele envia ao coordenador.</li><li>Entrou, mas não envia leitura? Veja se há pino configurado e se <code>IR</code> ou <code>IC</code> não estão em 0.</li><li>Funcionava e parou depois de faltar energia? Faltou o <code>WR</code>.</li></ol>`],
+      <ol><li>Confira a antena do coordenador e do nó, e o encaixe do módulo.</li><li>Leia o <code>AI</code>. Diferente de 0, o problema é entrar na rede.</li><li>Confira <code>ID</code>, <code>SC</code>, <code>ZS</code>, <code>EE</code> e <code>KY</code> nos dois lados.</li><li>Obedece, mas não envia leitura? Confira <code>DH</code> e <code>DL</code> do nó: com zero, ele envia ao coordenador.</li><li>Ainda não envia? Veja se há pino configurado e se <code>IR</code> ou <code>IC</code> não estão em 0.</li><li>Contagem parada em 1023, ou temperatura absurda? Confira o jumper e o <code>AV</code>.</li><li>Funcionava e parou depois de faltar energia? Faltou o <code>WR</code>.</li></ol>`],
 
     glossario: ['Consulta', 'Glossário', () => `<dl class="tz-gloss">${[
       ['ACK', 'Confirmação de que a mensagem chegou.'], ['API', 'Modo em que a serial fala por frames. <code>AP=1</code> ou <code>AP=2</code>.'], ['APS', 'Camada que entrega a mensagem à aplicação certa do nó.'],
-      ['Associação', 'O pedido de entrada na rede e a resposta.'], ['Beacon', 'Farol. Resposta de um nó que diz qual é a rede dele e se ela está aberta.'], ['Broadcast', 'Mensagem para todos os nós.'],
-      ['Checksum', 'Byte no fim do frame que revela erro na serial.'], ['Cluster', 'Tipo de mensagem dentro de um perfil.'], ['Coordenador', 'O nó que cria a rede. Há só um.'], ['DigiMesh', 'Malha própria da Digi, sem coordenador.'],
+      ['AV', 'Comando que escolhe a referência do conversor analógico no XBee 3.'], ['Associação', 'O pedido de entrada na rede e a resposta.'], ['Beacon', 'Farol. Resposta de um nó que diz qual é a rede dele e se ela está aberta.'], ['Broadcast', 'Mensagem para todos os nós.'],
+      ['Checksum', 'Byte no fim do frame que revela erro na serial.'], ['Cluster', 'Tipo de mensagem dentro de um perfil.'], ['Coordenador', 'O nó que cria a rede. Há só um.'], ['dBm', 'Unidade da potência recebida. É negativa: −62 é mais forte que −80.'], ['DigiMesh', 'Malha própria da Digi, sem coordenador.'],
       ['Endpoint', 'Número da aplicação dentro do nó.'], ['Frame', 'Pacote trocado entre o XBee e o Raspberry.'], ['IEEE 802.15.4', 'Norma do rádio, base do Zigbee.'], ['Malha', 'Rede com mais de um caminho possível.'],
       ['Máscara de bits', 'Número em que cada bit liga ou desliga um item.'], ['Nó final', 'Nó que não repassa mensagens e pode dormir.'], ['PAN ID', 'Identificação da rede.'], ['Pai', 'Roteador ou coordenador que guarda as mensagens de um nó final.'],
-      ['Roteador', 'Nó sempre ligado que repassa mensagens.'], ['RSSI', 'Força do sinal recebido. O comando <code>DB</code> mostra a do último salto.'], ['Salto', 'Cada trecho de rádio entre dois nós.'], ['Unicast', 'Mensagem para um único nó.'], ['XCTU', 'Programa da Digi para configurar XBee no PC. O sucessor é o XBee Studio.'], ['ZDO', 'Parte do nó que responde perguntas sobre ele mesmo. Fica no endpoint 0.'],
+      ['Referência', 'Tensão que corresponde à contagem 1023.'], ['Roteador', 'Nó sempre ligado que repassa mensagens.'], ['RSSI', 'Força do sinal recebido. O comando <code>DB</code> mostra a do último salto.'], ['Salto', 'Cada trecho de rádio entre dois nós.'], ['Telemetria', 'O envio das leituras à distância, do nó até a plataforma.'], ['Unicast', 'Mensagem para um único nó.'], ['XCTU', 'Programa da Digi para configurar XBee no PC. O sucessor é o XBee Studio.'], ['ZDO', 'Parte do nó que responde perguntas sobre ele mesmo. Fica no endpoint 0.'],
     ].map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl>`],
 
     refs: ['Consulta', 'Referências', () => `
